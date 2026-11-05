@@ -2,10 +2,13 @@ const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { spawn } = require('child_process');
+const { execFile, spawn } = require('child_process');
+const { promisify } = require('util');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const { getConfigDir } = require('../storage');
+
+const execFileAsync = promisify(execFile);
 
 const RELEASE_BASE_URL = 'https://github.com/sohzm/cheating-daddy/releases/download/v0.7.0';
 
@@ -34,9 +37,14 @@ const BINARY_RELEASES = {
     },
     win32: {
         x64: {
+            // Official llama.cpp Vulkan build: uses the GPU when one is available and falls back to the CPU otherwise.
             llama: {
-                filename: 'llama-server-windows-x86_64.exe',
-                sha256: '7dcdb6ae66c8a03f43d412f2fac00382b927a8d2d817d22b231c14a326cdc862',
+                archive: {
+                    url: 'https://github.com/ggml-org/llama.cpp/releases/download/b12084/llama-b12084-bin-win-vulkan-x64.zip',
+                    sha256: '00cdee40de0b4f9d8f4bb0990d8b781ea816a0e4cb12fe40d598adeee22902d9',
+                    directory: 'llama-vulkan-b12084',
+                    executable: 'llama-server.exe',
+                },
             },
             whisper: {
                 filename: 'whisper-server-windows-x86_64.exe',
@@ -156,8 +164,49 @@ async function installVerifiedFile({ url, destinationPath, sha256, executable, o
     return destinationPath;
 }
 
+async function installVerifiedArchive({ url, sha256, directory, executable }, onProgress, signal) {
+    const binariesDirectory = getBinariesDirectory();
+    const installDirectory = path.join(binariesDirectory, directory);
+    const executablePath = path.join(installDirectory, executable);
+
+    if (fs.existsSync(executablePath)) {
+        return executablePath;
+    }
+
+    fs.mkdirSync(binariesDirectory, { recursive: true });
+    const temporaryArchive = await downloadFile(url, `${installDirectory}.zip`, onProgress, signal);
+    const extractDirectory = `${installDirectory}.extract-${process.pid}-${Date.now()}`;
+
+    try {
+        const downloadedSha256 = await calculateSha256(temporaryArchive);
+        if (downloadedSha256 !== sha256) {
+            throw new Error(`Checksum verification failed for ${directory}`);
+        }
+
+        fs.mkdirSync(extractDirectory);
+        // tar.exe ships with Windows 10 and later, and reads zip files.
+        const tarPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+        await execFileAsync(tarPath, ['-xf', temporaryArchive, '-C', extractDirectory], { signal, windowsHide: true });
+
+        if (!fs.existsSync(path.join(extractDirectory, executable))) {
+            throw new Error(`${executable} is missing from ${directory}`);
+        }
+
+        fs.rmSync(installDirectory, { recursive: true, force: true });
+        fs.renameSync(extractDirectory, installDirectory);
+        return executablePath;
+    } finally {
+        fs.rmSync(temporaryArchive, { force: true });
+        fs.rmSync(extractDirectory, { recursive: true, force: true });
+    }
+}
+
 async function ensureNativeBinary(type, onProgress, signal) {
     const release = getPlatformReleases()[type];
+    if (release.archive) {
+        return installVerifiedArchive(release.archive, onProgress, signal);
+    }
+
     const destinationPath = path.join(getBinariesDirectory(), release.filename);
 
     return installVerifiedFile({
