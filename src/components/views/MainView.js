@@ -1547,13 +1547,6 @@ export class MainView extends LitElement {
                 <summary class="config-summary">
                     <span class="config-summary-text">
                         <span class="config-summary-title">Transcription</span>
-                        <span class="config-summary-description">Whisper speech-to-text model (runs locally)</span>                </div>
-            </details>
-
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">Transcription</span>
                         <span class="config-summary-description">Whisper speech-to-text model (runs locally)</span>
                     </span>
                     ${this._renderConfigChevron()}
