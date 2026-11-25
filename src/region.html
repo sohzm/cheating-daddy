@@ -1,0 +1,108 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'self'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+        />
+        <style>
+            html,
+            body {
+                margin: 0;
+                width: 100%;
+                height: 100%;
+                overflow: hidden;
+                cursor: crosshair;
+                user-select: none;
+                background: #000;
+            }
+            #frame {
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                object-fit: fill;
+            }
+            #shade {
+                position: absolute;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.45);
+            }
+            #box {
+                position: absolute;
+                border: 2px solid #4ea1ff;
+                box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+                display: none;
+            }
+            #hint {
+                position: absolute;
+                top: 16px;
+                left: 50%;
+                transform: translateX(-50%);
+                color: #fff;
+                font:
+                    13px system-ui,
+                    sans-serif;
+                background: rgba(0, 0, 0, 0.7);
+                padding: 6px 12px;
+                border-radius: 6px;
+                pointer-events: none;
+            }
+        </style>
+    </head>
+    <body>
+        <img id="frame" alt="" />
+        <div id="shade"></div>
+        <div id="box"></div>
+        <div id="hint">Drag to select an area · Esc to cancel</div>
+        <script>
+            const { ipcRenderer } = require('electron');
+            const frame = document.getElementById('frame');
+            const shade = document.getElementById('shade');
+            const box = document.getElementById('box');
+            let start = null;
+
+            ipcRenderer.on('region-image', (event, dataUrl) => {
+                frame.src = dataUrl;
+            });
+
+            function rectFrom(event) {
+                const x = Math.min(start.x, event.clientX);
+                const y = Math.min(start.y, event.clientY);
+                return { x, y, w: Math.abs(event.clientX - start.x), h: Math.abs(event.clientY - start.y) };
+            }
+
+            window.addEventListener('mousedown', event => {
+                start = { x: event.clientX, y: event.clientY };
+                shade.style.display = 'none';
+                box.style.display = 'block';
+                Object.assign(box.style, { left: start.x + 'px', top: start.y + 'px', width: '0px', height: '0px' });
+            });
+
+            window.addEventListener('mousemove', event => {
+                if (!start) return;
+                const r = rectFrom(event);
+                Object.assign(box.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+            });
+
+            window.addEventListener('mouseup', event => {
+                if (!start) return;
+                const r = rectFrom(event);
+                start = null;
+                if (r.w < 8 || r.h < 8) {
+                    shade.style.display = 'block';
+                    box.style.display = 'none';
+                    return;
+                }
+                const W = window.innerWidth;
+                const H = window.innerHeight;
+                ipcRenderer.send('region-selected', { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H });
+            });
+
+            window.addEventListener('keydown', event => {
+                if (event.key === 'Escape') ipcRenderer.send('region-selected', null);
+            });
+        </script>
+    </body>
+</html>

@@ -681,6 +681,40 @@ export class MainView extends LitElement {
             color: var(--warning);
             line-height: var(--line-height);
         }
+
+        .model-row {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .model-row input {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .mini-btn {
+            flex-shrink: 0;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            border-radius: var(--radius-sm, 6px);
+            font-size: var(--font-size-xs);
+            padding: 6px 10px;
+            cursor: pointer;
+        }
+
+        .mini-btn:hover:not(:disabled) {
+            border-color: var(--accent);
+            color: var(--text-primary);
+        }
+
+        .start-error {
+            font-size: var(--font-size-xs);
+            color: var(--error-color, #f14c4c);
+            margin-bottom: 8px;
+            line-height: 1.4;
+        }
     `;
 
     static properties = {
@@ -709,6 +743,13 @@ export class MainView extends LitElement {
         _useCustomLocalLlmModel: { state: true },
         _whisperModel: { state: true },
         _showLocalHelp: { state: true },
+        // Fast mode state
+        _catalog: { state: true },
+        _prefs: { state: true },
+        _providerKeys: { state: true },
+        _modelOptions: { state: true },
+        _modelLoading: { state: true },
+        _startError: { state: true },
     };
 
     constructor() {
@@ -737,6 +778,12 @@ export class MainView extends LitElement {
         this._localLlmModel = 'unsloth/Qwen3.5-4B-GGUF:Q4_K_M';
         this._useCustomLocalLlmModel = false;
         this._whisperModel = 'tiny.en';
+        this._catalog = [];
+        this._prefs = {};
+        this._providerKeys = {};
+        this._modelOptions = {};
+        this._modelLoading = '';
+        this._startError = '';
 
         this._animId = null;
         this._time = 0;
@@ -755,12 +802,23 @@ export class MainView extends LitElement {
                 cheatingDaddy.storage.getCredentials().catch(() => ({})),
             ]);
 
-            const storedMode = prefs.providerMode || 'byok';
-            this._mode = storedMode === 'cloud' ? 'byok' : storedMode;
-
-            if (storedMode === 'cloud') {
-                await cheatingDaddy.storage.updatePreference('providerMode', this._mode);
+            let storedMode = prefs.providerMode || 'fast';
+            // Gemini Live stopped working for most keys: move existing users to Fast mode once
+            if ((storedMode === 'byok' || storedMode === 'cloud') && !prefs.fastModeMigrated) {
+                storedMode = 'fast';
+                await cheatingDaddy.storage.updatePreference('fastModeMigrated', true);
+                await cheatingDaddy.storage.updatePreference('providerMode', 'fast');
             }
+            this._mode = storedMode === 'cloud' ? 'fast' : storedMode;
+
+            // Fast mode data
+            this._prefs = prefs;
+            this._catalog = await cheatingDaddy.storage.getProviderCatalog();
+            const keys = { ...(creds.providerKeys || {}) };
+            if (!keys.groq && creds.groqApiKey) keys.groq = creds.groqApiKey;
+            if (!keys.gemini && creds.apiKey) keys.gemini = creds.apiKey;
+            if (!keys.openai && creds.openaiKey) keys.openai = creds.openaiKey;
+            this._providerKeys = keys;
 
             // Load keys
             this._token = creds.cloudToken || '';
@@ -1022,7 +1080,19 @@ export class MainView extends LitElement {
     _handleStart() {
         if (this.isInitializing || this.downloadProgress.active) return;
 
-        if (this._mode === 'byok') {
+        if (this._mode === 'fast') {
+            const missing = this._fastProvidersInUse().filter(id => {
+                const p = this._provider(id);
+                return p && !p.noKey && id !== 'custom' && !(this._providerKeys[id] || '').trim();
+            });
+            if (missing.length) {
+                this._keyError = true;
+                this._startError = `Add an API key for ${missing.map(id => this._provider(id).label.split(' (')[0]).join(', ')}`;
+                this.requestUpdate();
+                return;
+            }
+            this._startError = '';
+        } else if (this._mode === 'byok') {
             if (!this._geminiKey.trim()) {
                 this._keyError = true;
                 this.requestUpdate();
@@ -1035,6 +1105,302 @@ export class MainView extends LitElement {
         }
 
         this.onStart();
+    }
+
+    showStartError(message) {
+        this._startError = message || 'Could not start the session';
+        this.requestUpdate();
+    }
+
+    // ── Fast mode helpers ──
+
+    _provider(id) {
+        return this._catalog.find(p => p.id === id);
+    }
+
+    _pref(key, fallback = '') {
+        const value = this._prefs[key];
+        return value === undefined || value === null ? fallback : value;
+    }
+
+    async _setPref(key, value) {
+        this._prefs = { ...this._prefs, [key]: value };
+        await cheatingDaddy.storage.updatePreference(key, value);
+        await cheatingDaddy.refreshPreferencesCache?.();
+        if (['autoAnswerMode', 'responsePace'].includes(key) && window.require) {
+            window.require('electron').ipcRenderer.invoke('fast-update-settings');
+        }
+        if (key === 'hideFromTaskbar' && window.require) {
+            window.require('electron').ipcRenderer.invoke('set-skip-taskbar', value);
+        }
+    }
+
+    _fastProvidersInUse() {
+        const ids = [this._pref('textProvider', 'groq'), this._pref('visionProvider', 'groq'), this._pref('sttProvider', 'groq')];
+        return [...new Set(ids)];
+    }
+
+    async _saveProviderKey(id, value) {
+        this._providerKeys = { ...this._providerKeys, [id]: value };
+        this._keyError = false;
+        this._startError = '';
+        await cheatingDaddy.storage.setProviderKey(id, value);
+        if (id === 'groq') this._groqKey = value;
+        if (id === 'gemini') this._geminiKey = value;
+    }
+
+    async _loadModels(id) {
+        this._modelLoading = id;
+        const result = await cheatingDaddy.storage.listProviderModels(id);
+        this._modelLoading = '';
+        if (result.success) {
+            this._modelOptions = { ...this._modelOptions, [id]: result.data };
+        } else {
+            this._startError = `Could not load models: ${result.error}`;
+        }
+    }
+
+    _renderProviderSelect(roleKey, { sttOnly = false, visionOnly = false } = {}) {
+        const current = this._pref(roleKey, 'groq');
+        const options = this._catalog.filter(
+            p => (sttOnly ? p.supportsStt : true) && (visionOnly ? p.visionModel !== '' || p.id === 'custom' : true)
+        );
+        return html`
+            <select .value=${current} @change=${e => this._setPref(roleKey, e.target.value)}>
+                ${options.map(p => html`<option value=${p.id} ?selected=${p.id === current}>${p.label}</option>`)}
+            </select>
+        `;
+    }
+
+    _renderModelInput(providerKey, modelKey, defaultField) {
+        const providerId = this._pref(providerKey, 'groq');
+        const provider = this._provider(providerId) || {};
+        const listId = `models-${modelKey}`;
+        const models = this._modelOptions[providerId] || [];
+        return html`
+            <div class="model-row">
+                <input
+                    type="text"
+                    list=${listId}
+                    placeholder=${provider[defaultField] || 'model id'}
+                    .value=${this._pref(modelKey, '')}
+                    @change=${e => this._setPref(modelKey, e.target.value.trim())}
+                />
+                <datalist id=${listId}>${models.map(m => html`<option value=${m}></option>`)}</datalist>
+                <button class="mini-btn" @click=${() => this._loadModels(providerId)} ?disabled=${this._modelLoading === providerId}>
+                    ${this._modelLoading === providerId ? '...' : 'Load models'}
+                </button>
+            </div>
+            <div class="form-hint">Empty = default (${provider[defaultField] || 'none'}).</div>
+        `;
+    }
+
+    _renderFastMode() {
+        const inUse = this._fastProvidersInUse();
+        const usesCustom = inUse.includes('custom');
+        const usesOllama = inUse.includes('ollama');
+        const textProvider = this._provider(this._pref('textProvider', 'groq'));
+
+        return html`
+            <details class="config-section" open>
+                <summary class="config-summary">
+                    <span class="config-summary-text">
+                        <span class="config-summary-title">API keys</span>
+                        <span class="config-summary-description">Free keys work: Groq covers transcription, answers and screenshots</span>
+                    </span>
+                    ${this._renderConfigChevron()}
+                </summary>
+                <div class="config-content">
+                    ${inUse.map(id => {
+                        const p = this._provider(id);
+                        if (!p) return '';
+                        if (p.noKey) return html`<div class="form-hint">${p.label}: no key needed.</div>`;
+                        return html`
+                            <div class="form-group">
+                                <label class="form-label">${p.label} key</label>
+                                <input
+                                    type="password"
+                                    placeholder=${id === 'custom' ? 'Optional' : 'Required'}
+                                    .value=${this._providerKeys[id] || ''}
+                                    class=${this._keyError && !this._providerKeys[id] && id !== 'custom' ? 'error' : ''}
+                                    @input=${e => this._saveProviderKey(id, e.target.value.trim())}
+                                />
+                                ${p.keyUrl ? html`<div class="form-hint"><span class="link" @click=${() => this.onExternalLink(p.keyUrl)}>Get ${p.free ? 'a free ' : 'a '}key</span></div>` : ''}
+                            </div>
+                        `;
+                    })}
+                    ${
+                        usesCustom
+                            ? html`<div class="form-group">
+                                  <label class="form-label">Custom base URL</label>
+                                  <input
+                                      type="text"
+                                      placeholder="http://localhost:1234/v1"
+                                      .value=${this._pref('customBaseUrl', '')}
+                                      @change=${e => this._setPref('customBaseUrl', e.target.value.trim())}
+                                  />
+                                  <div class="form-hint">Any OpenAI-compatible server: LM Studio, vLLM, LiteLLM, Together, DeepSeek...</div>
+                              </div>`
+                            : ''
+                    }
+                    ${
+                        usesOllama
+                            ? html`<div class="form-group">
+                                  <label class="form-label">Ollama URL</label>
+                                  <input
+                                      type="text"
+                                      placeholder="http://127.0.0.1:11434/v1"
+                                      .value=${this._pref('ollamaBaseUrl', '')}
+                                      @change=${e => this._setPref('ollamaBaseUrl', e.target.value.trim())}
+                                  />
+                              </div>`
+                            : ''
+                    }
+                </div>
+            </details>
+
+            <details class="config-section">
+                <summary class="config-summary">
+                    <span class="config-summary-text">
+                        <span class="config-summary-title">Answers</span>
+                        <span class="config-summary-description"
+                            >${textProvider ? textProvider.label : 'Provider'} · ${this._pref('textModel', '') || textProvider?.textModel || ''}</span
+                        >
+                    </span>
+                    ${this._renderConfigChevron()}
+                </summary>
+                <div class="config-content">
+                    <div class="form-group">
+                        <label class="form-label">Provider</label>
+                        ${this._renderProviderSelect('textProvider')}
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Model</label>
+                        ${this._renderModelInput('textProvider', 'textModel', 'textModel')}
+                    </div>
+                </div>
+            </details>
+
+            <details class="config-section">
+                <summary class="config-summary">
+                    <span class="config-summary-text">
+                        <span class="config-summary-title">Screenshots & transcription</span>
+                        <span class="config-summary-description">Vision model and speech-to-text</span>
+                    </span>
+                    ${this._renderConfigChevron()}
+                </summary>
+                <div class="config-content">
+                    <div class="form-group">
+                        <label class="form-label">Vision provider</label>
+                        ${this._renderProviderSelect('visionProvider', { visionOnly: true })}
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Vision model</label>
+                        ${this._renderModelInput('visionProvider', 'visionModel', 'visionModel')}
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Speech-to-text provider</label>
+                        ${this._renderProviderSelect('sttProvider', { sttOnly: true })}
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Speech-to-text model</label>
+                        ${this._renderModelInput('sttProvider', 'sttModel', 'sttModel')}
+                    </div>
+                </div>
+            </details>
+
+            <details class="config-section">
+                <summary class="config-summary">
+                    <span class="config-summary-text">
+                        <span class="config-summary-title">Behavior</span>
+                        <span class="config-summary-description">Auto-answer, pacing, screen monitor, notes</span>
+                    </span>
+                    ${this._renderConfigChevron()}
+                </summary>
+                <div class="config-content">
+                    <div class="form-group">
+                        <label class="form-label">Auto-answer</label>
+                        <select .value=${this._pref('autoAnswerMode', 'question')} @change=${e => this._setPref('autoAnswerMode', e.target.value)}>
+                            <option value="question" ?selected=${this._pref('autoAnswerMode', 'question') === 'question'}>
+                                When a question is detected
+                            </option>
+                            <option value="pause" ?selected=${this._pref('autoAnswerMode') === 'pause'}>After every pause</option>
+                            <option value="manual" ?selected=${this._pref('autoAnswerMode') === 'manual'}>Only when I press Answer</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Pace</label>
+                        <select .value=${this._pref('responsePace', 'balanced')} @change=${e => this._setPref('responsePace', e.target.value)}>
+                            <option value="fast" ?selected=${this._pref('responsePace') === 'fast'}>Fast (answers sooner, may cut people off)</option>
+                            <option value="balanced" ?selected=${this._pref('responsePace', 'balanced') === 'balanced'}>Balanced</option>
+                            <option value="relaxed" ?selected=${this._pref('responsePace') === 'relaxed'}>Relaxed (waits for long pauses)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Screen monitor</label>
+                        <select
+                            .value=${String(this._pref('autoScreenshotInterval', 'off'))}
+                            @change=${e => this._setPref('autoScreenshotInterval', e.target.value)}
+                        >
+                            ${[
+                                ['off', 'Off (manual screenshots only)'],
+                                ['15', 'Every 15 s'],
+                                ['30', 'Every 30 s'],
+                                ['60', 'Every minute'],
+                                ['120', 'Every 2 minutes'],
+                                ['300', 'Every 5 minutes'],
+                            ].map(
+                                ([v, l]) =>
+                                    html`<option value=${v} ?selected=${String(this._pref('autoScreenshotInterval', 'off')) === v}>${l}</option>`
+                            )}
+                        </select>
+                        <div class="form-hint">Only sends when the screen changed, and only answers if it sees a question.</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Translate button language</label>
+                        <input
+                            type="text"
+                            placeholder="e.g. Bulgarian (empty = hide button)"
+                            .value=${this._pref('translateLanguage', '')}
+                            @change=${e => this._setPref('translateLanguage', e.target.value.trim())}
+                        />
+                    </div>
+                    <label class="config-checkbox">
+                        <input
+                            type="checkbox"
+                            .checked=${this._pref('autoNotes', true) !== false}
+                            @change=${e => this._setPref('autoNotes', e.target.checked)}
+                        />
+                        <span class="config-checkbox-text">
+                            <span class="config-summary-title">Write notes after each session</span>
+                            <span class="config-summary-description">Summary, questions asked, action items, follow-up email (see History)</span>
+                        </span>
+                    </label>
+                    <label class="config-checkbox">
+                        <input
+                            type="checkbox"
+                            .checked=${this._pref('hideFromTaskbar', true) !== false}
+                            @change=${e => this._setPref('hideFromTaskbar', e.target.checked)}
+                        />
+                        <span class="config-checkbox-text">
+                            <span class="config-summary-title">Hide from taskbar</span>
+                            <span class="config-summary-description">Windows only</span>
+                        </span>
+                    </label>
+                    <div class="config-note">
+                        To label your own voice as "You", set Audio mode to "Speaker + Mic" in Settings. Upload your resume and the job description in
+                        AI Customization.
+                    </div>
+                </div>
+            </details>
+
+            ${this._startError ? html`<div class="start-error">${this._startError}</div>` : ''} ${this._renderStartButton()} ${this._renderDivider()}
+
+            <div class="mode-links">
+                <button class="mode-link" @click=${() => this._saveMode('local')}>Use local AI</button>
+                <button class="mode-link" @click=${() => this._saveMode('byok')}>Gemini Live (legacy)</button>
+            </div>
+        `;
     }
 
     triggerApiKeyError() {
@@ -1238,6 +1604,7 @@ export class MainView extends LitElement {
             <!-- Cloud promo intentionally removed from the active UI. -->
 
             <div class="mode-links">
+                <button class="mode-link" @click=${() => this._saveMode('fast')}>Use Fast mode (free)</button>
                 <button class="mode-link" @click=${() => this._saveMode('local')}>Use local AI</button>
             </div>
         `;
@@ -1311,7 +1678,8 @@ export class MainView extends LitElement {
             <!-- Cloud promo intentionally removed from the active UI. -->
 
             <div class="mode-links">
-                <button class="mode-link" @click=${() => this._saveMode('byok')}>Use own API keys</button>
+                <button class="mode-link" @click=${() => this._saveMode('fast')}>Use Fast mode (free)</button>
+                <button class="mode-link" @click=${() => this._saveMode('byok')}>Gemini Live (legacy)</button>
             </div>
         `;
     }
@@ -1339,12 +1707,25 @@ export class MainView extends LitElement {
                                   <button class="help-btn" @click=${this._openLocalHelp} aria-label="Open Local AI help">${helpIcon}</button>
                               </div>
                           `
-                        : html` <div class="page-title">${html`Cheating Daddy <span class="mode-suffix">BYOK</span>`}</div> `
+                        : html`
+                              <div class="page-title">
+                                  Cheating Daddy <span class="mode-suffix">${this._mode === 'fast' ? 'Fast' : 'Gemini Live'}</span>
+                              </div>
+                          `
                 }
-                <div class="page-subtitle">${this._mode === 'byok' ? 'Bring your own API keys' : 'Run models locally on your machine'}</div>
+                <div class="page-subtitle">
+                    ${
+                        this._mode === 'fast'
+                            ? 'Free, fast cloud models: Groq, Cerebras, OpenRouter, Gemini, Claude, OpenAI, Ollama'
+                            : this._mode === 'byok'
+                              ? 'Legacy Gemini Live audio session'
+                              : 'Run models locally on your machine'
+                    }
+                </div>
 
                 <!-- Cloud mode render branch intentionally disabled. -->
-                ${this._mode === 'byok' ? this._renderByokMode() : ''} ${this._mode === 'local' ? this._renderLocalMode() : ''}
+                ${this._mode === 'fast' ? this._renderFastMode() : ''} ${this._mode === 'byok' ? this._renderByokMode() : ''}
+                ${this._mode === 'local' ? this._renderLocalMode() : ''}
             </div>
             ${this._mode === 'local' && this._showLocalHelp ? this._renderLocalHelp(closeIcon) : ''}
         `;

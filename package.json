@@ -26,6 +26,8 @@
     "dependencies": {
         "@google/genai": "^1.2.0",
         "electron-squirrel-startup": "^1.0.1",
+        "mammoth": "^1.13.0",
+        "pdf-parse": "^1.1.1",
         "ws": "^8.19.0"
     },
     "devDependencies": {

@@ -388,6 +388,10 @@ export class CheatingDaddyApp extends LitElement {
         _updateAvailable: { state: true },
         _whisperDownloading: { state: true },
         _localAiDownloadProgress: { state: true },
+        transcript: { type: Array, state: true },
+        providerMode: { type: String, state: true },
+        pushToTalkActive: { type: Boolean, state: true },
+        _notesStatus: { state: true },
     };
 
     constructor() {
@@ -481,7 +485,19 @@ export class CheatingDaddyApp extends LitElement {
             ipcRenderer.on('local-ai-download-progress', (_, progress) => {
                 this._localAiDownloadProgress = progress;
             });
+            ipcRenderer.on('transcript-update', (_, entry) => {
+                this.transcript = [...(this.transcript || []).slice(-199), entry];
+            });
+            ipcRenderer.on('notes-status', (_, info) => {
+                this._notesStatus = info;
+                this.requestUpdate();
+            });
         }
+    }
+
+    setPushToTalk(active) {
+        this.pushToTalkActive = active;
+        this.requestUpdate();
     }
 
     disconnectedCallback() {
@@ -496,6 +512,8 @@ export class CheatingDaddyApp extends LitElement {
             ipcRenderer.removeAllListeners('reconnect-failed');
             ipcRenderer.removeAllListeners('whisper-downloading');
             ipcRenderer.removeAllListeners('local-ai-download-progress');
+            ipcRenderer.removeAllListeners('transcript-update');
+            ipcRenderer.removeAllListeners('notes-status');
         }
     }
 
@@ -617,6 +635,13 @@ export class CheatingDaddyApp extends LitElement {
                 }
                 return;
             }
+        } else if (providerMode === 'fast') {
+            const result = await cheatingDaddy.initializeFast(this.selectedProfile, this.selectedLanguage);
+            if (!result.success) {
+                const mainView = this.shadowRoot.querySelector('main-view');
+                mainView?.showStartError?.(result.error);
+                return;
+            }
         } else if (providerMode === 'local') {
             const success = await cheatingDaddy.initializeLocal(this.selectedProfile);
             if (!success) {
@@ -639,7 +664,13 @@ export class CheatingDaddyApp extends LitElement {
             await cheatingDaddy.initializeGemini(this.selectedProfile, this.selectedLanguage);
         }
 
-        cheatingDaddy.startCapture(this.selectedScreenshotInterval, this.selectedImageQuality);
+        await cheatingDaddy.startCapture(this.selectedScreenshotInterval, this.selectedImageQuality);
+        if (providerMode === 'fast' && prefs.autoScreenshotInterval && prefs.autoScreenshotInterval !== 'off') {
+            cheatingDaddy.startAutoScreenshots(prefs.autoScreenshotInterval);
+        }
+        this.providerMode = providerMode;
+        this.transcript = [];
+        this.pushToTalkActive = false;
         this.responses = [];
         this.currentResponseIndex = -1;
         this.startTime = Date.now();
@@ -798,6 +829,9 @@ export class CheatingDaddyApp extends LitElement {
                         .currentResponseIndex=${this.currentResponseIndex}
                         .selectedProfile=${this.selectedProfile}
                         .onSendText=${msg => this.handleSendText(msg)}
+                        .transcript=${this.transcript || []}
+                        .providerMode=${this.providerMode || 'fast'}
+                        .pushToTalkActive=${!!this.pushToTalkActive}
                         .shouldAnimateResponse=${this.shouldAnimateResponse}
                         @response-index-changed=${this.handleResponseIndexChanged}
                         @response-animation-complete=${() => {
@@ -939,6 +973,7 @@ export class CheatingDaddyApp extends LitElement {
             meeting: 'Meeting',
             presentation: 'Presentation',
             negotiation: 'Negotiation',
+            coding: 'Coding Interview',
             exam: 'Exam',
         };
 

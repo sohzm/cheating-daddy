@@ -27,6 +27,8 @@ app.whenReady().then(async () => {
 
     createMainWindow();
     setupGeminiIpcHandlers(geminiSessionRef);
+    require('./utils/documents').setupDocumentIpcHandlers();
+    require('./utils/notes').setupNotesIpcHandlers();
     setupStorageIpcHandlers();
     setupGeneralIpcHandlers();
 });

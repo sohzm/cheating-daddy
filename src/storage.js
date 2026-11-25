@@ -10,19 +10,35 @@ const DEFAULT_CONFIG = {
     onboarded: false,
     layout: 'normal',
     geminiLiveModel: 'gemini-3.1-flash-live-preview',
-    groqModel: 'qwen/qwen3.6-27b',
-    groqImageModel: 'qwen/qwen3.6-27b',
+    groqModel: 'openai/gpt-oss-120b',
+    groqImageModel: 'qwen/qwen3.8-27b',
     disableGroqThinking: true,
 };
 
 const DEFAULT_CREDENTIALS = {
     apiKey: '',
     groqApiKey: '',
+    providerKeys: {},
 };
 
 const DEFAULT_PREFERENCES = {
     customPrompt: '',
-    providerMode: 'byok',
+    providerMode: 'fast',
+    // Fast mode (free cloud providers)
+    textProvider: 'groq',
+    textModel: '',
+    visionProvider: 'groq',
+    visionModel: '',
+    sttProvider: 'groq',
+    sttModel: '',
+    customBaseUrl: '',
+    ollamaBaseUrl: '',
+    autoAnswerMode: 'question', // question | pause | manual
+    responsePace: 'balanced', // fast | balanced | relaxed
+    autoScreenshotInterval: 'off', // off | 15 | 30 | 60 | 120 | 300 (seconds)
+    autoNotes: true,
+    translateLanguage: '',
+    hideFromTaskbar: true,
     selectedProfile: 'interview',
     selectedLanguage: 'en-US',
     selectedScreenshotInterval: '5',
@@ -81,6 +97,10 @@ function getLimitsPath() {
 
 function getHistoryDir() {
     return path.join(getConfigDir(), 'history');
+}
+
+function getDocumentsDir() {
+    return path.join(getConfigDir(), 'documents');
 }
 
 // Helper to read JSON file safely
@@ -410,6 +430,8 @@ function saveSession(sessionId, data) {
         // Conversation data
         conversationHistory: data.conversationHistory || existingSession?.conversationHistory || [],
         screenAnalysisHistory: data.screenAnalysisHistory || existingSession?.screenAnalysisHistory || [],
+        transcript: data.transcript || existingSession?.transcript || [],
+        notes: data.notes !== undefined ? data.notes : existingSession?.notes || null,
     };
     return writeJsonFile(sessionPath, sessionData);
 }
@@ -449,6 +471,8 @@ function getAllSessions() {
                         screenAnalysisCount: data.screenAnalysisHistory?.length || 0,
                         profile: data.profile || null,
                         customPrompt: data.customPrompt || null,
+                        hasNotes: !!data.notes,
+                        transcriptCount: data.transcript?.length || 0,
                     };
                 }
                 return null;
@@ -485,6 +509,44 @@ function deleteAllSessions() {
         return true;
     } catch (error) {
         console.error('Error deleting all sessions:', error.message);
+        return false;
+    }
+}
+
+// ============ DOCUMENTS (resume / job description / reference files) ============
+
+function sanitizeDocId(id) {
+    return String(id).replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function listDocuments() {
+    const dir = getDocumentsDir();
+    if (!fs.existsSync(dir)) return [];
+    return fs
+        .readdirSync(dir)
+        .filter(f => f.endsWith('.json'))
+        .map(f => readJsonFile(path.join(dir, f), null))
+        .filter(Boolean)
+        .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+}
+
+function getDocument(id) {
+    return readJsonFile(path.join(getDocumentsDir(), `${sanitizeDocId(id)}.json`), null);
+}
+
+function saveDocument(doc) {
+    const id = sanitizeDocId(doc.id);
+    if (!id) return false;
+    return writeJsonFile(path.join(getDocumentsDir(), `${id}.json`), { ...doc, id });
+}
+
+function deleteDocument(id) {
+    const docPath = path.join(getDocumentsDir(), `${sanitizeDocId(id)}.json`);
+    try {
+        if (fs.existsSync(docPath)) fs.unlinkSync(docPath);
+        return true;
+    } catch (error) {
+        console.error('Error deleting document:', error.message);
         return false;
     }
 }
@@ -538,6 +600,12 @@ module.exports = {
     getAllSessions,
     deleteSession,
     deleteAllSessions,
+
+    // Documents
+    listDocuments,
+    getDocument,
+    saveDocument,
+    deleteDocument,
 
     // Clear all
     clearAllData,

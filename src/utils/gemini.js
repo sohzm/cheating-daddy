@@ -14,8 +14,33 @@ function getLocalAi() {
     return _localai;
 }
 
-// Provider mode: 'byok', 'cloud', or 'local'
-let currentProviderMode = 'byok';
+let _fastai = null;
+function getFastAi() {
+    if (!_fastai) _fastai = require('./fastai');
+    return _fastai;
+}
+
+// Provider mode: 'fast' (free cloud STT + any chat provider), 'byok' (Gemini Live), 'cloud', or 'local'
+let currentProviderMode = 'fast';
+
+async function maybeGenerateNotes(sessionId) {
+    try {
+        if (!sessionId) return;
+        const { getPreferences, getSession } = require('../storage');
+        if (getPreferences().autoNotes === false) return;
+        const { resolveRole, isProviderReady } = require('./providers');
+        if (!isProviderReady(resolveRole('text').providerId)) return;
+        const session = getSession(sessionId);
+        const hasContent = (session?.transcript?.length || 0) + (session?.conversationHistory?.length || 0) >= 2;
+        if (!hasContent) return;
+        sendToRenderer('notes-status', { sessionId, state: 'generating' });
+        await require('./notes').generateNotes(sessionId);
+        sendToRenderer('notes-status', { sessionId, state: 'ready' });
+    } catch (error) {
+        console.error('Auto notes failed:', error.message);
+        sendToRenderer('notes-status', { sessionId, state: 'error', error: error.message });
+    }
+}
 
 // Groq conversation history for context
 let groqConversationHistory = [];
@@ -919,7 +944,9 @@ async function startMacOSAudioCapture(geminiSessionRef) {
 
             const monoChunk = CHANNELS === 2 ? convertStereoToMono(chunk) : chunk;
 
-            if (currentProviderMode === 'cloud') {
+            if (currentProviderMode === 'fast') {
+                getFastAi().processAudio('them', monoChunk);
+            } else if (currentProviderMode === 'cloud') {
                 sendCloudAudio(monoChunk);
             } else if (currentProviderMode === 'local') {
                 getLocalAi().processLocalAudio(monoChunk);
@@ -1072,6 +1099,41 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
         }
     });
 
+    ipcMain.handle('initialize-fast', async (event, profile = 'interview', customPrompt = '', language = 'en-US') => {
+        currentProviderMode = 'fast';
+        return getFastAi().initializeFastSession(profile, customPrompt, language);
+    });
+
+    ipcMain.handle('fast-answer-now', async () => {
+        if (currentProviderMode !== 'fast') return { success: false, error: 'Answer-now works in Fast mode' };
+        return getFastAi().answerNow();
+    });
+
+    ipcMain.handle('fast-push-to-talk', async (event, base64Pcm) => {
+        if (currentProviderMode !== 'fast') return { success: false, error: 'Push-to-talk works in Fast mode' };
+        if (typeof base64Pcm !== 'string' || base64Pcm.length > 40 * 1024 * 1024) return { success: false, error: 'Invalid audio' };
+        return getFastAi().handlePushToTalk(base64Pcm);
+    });
+
+    ipcMain.handle('fast-update-settings', async () => {
+        getFastAi().updateLiveSettings();
+        return { success: true };
+    });
+
+    ipcMain.handle('providers:catalog', async () => {
+        const { getProviderCatalog, isProviderReady } = require('./providers');
+        return { success: true, data: getProviderCatalog().map(p => ({ ...p, ready: isProviderReady(p.id) })) };
+    });
+
+    ipcMain.handle('providers:list-models', async (event, providerId) => {
+        try {
+            if (typeof providerId !== 'string') throw new Error('Invalid provider');
+            return { success: true, data: await require('./providers').listModels(providerId) };
+        } catch (error) {
+            return { success: false, error: error.message };
+        }
+    });
+
     ipcMain.handle('initialize-gemini', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
         currentProviderMode = 'byok';
         const session = await initializeGeminiSession(apiKey, customPrompt, profile, language);
@@ -1100,6 +1162,10 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
     });
 
     ipcMain.handle('send-audio-content', async (event, { data, mimeType }) => {
+        if (currentProviderMode === 'fast') {
+            getFastAi().processAudio('them', Buffer.from(data, 'base64'));
+            return { success: true };
+        }
         if (currentProviderMode === 'cloud') {
             try {
                 const pcmBuffer = Buffer.from(data, 'base64');
@@ -1135,6 +1201,10 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
 
     // Handle microphone audio on a separate channel
     ipcMain.handle('send-mic-audio-content', async (event, { data, mimeType }) => {
+        if (currentProviderMode === 'fast') {
+            getFastAi().processAudio('you', Buffer.from(data, 'base64'));
+            return { success: true };
+        }
         if (currentProviderMode === 'cloud') {
             try {
                 const pcmBuffer = Buffer.from(data, 'base64');
@@ -1168,7 +1238,7 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
         }
     });
 
-    ipcMain.handle('send-image-content', async (event, { data, prompt }) => {
+    ipcMain.handle('send-image-content', async (event, { data, prompt, auto }) => {
         try {
             if (!data || typeof data !== 'string') {
                 console.error('Invalid image data received');
@@ -1183,6 +1253,10 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
             }
 
             process.stdout.write('!');
+
+            if (currentProviderMode === 'fast') {
+                return await getFastAi().sendFastImage(data, typeof prompt === 'string' ? prompt : '', { auto: auto === true });
+            }
 
             if (currentProviderMode === 'cloud') {
                 const sent = sendCloudImage(data);
@@ -1208,6 +1282,10 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
     ipcMain.handle('send-text-message', async (event, text) => {
         if (!text || typeof text !== 'string' || text.trim().length === 0) {
             return { success: false, error: 'Invalid text message' };
+        }
+
+        if (currentProviderMode === 'fast') {
+            return getFastAi().sendFastText(text.trim().slice(0, 20000));
         }
 
         if (currentProviderMode === 'cloud') {
@@ -1279,6 +1357,15 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
     ipcMain.handle('close-session', async event => {
         try {
             stopMacOSAudioCapture();
+            const closingSessionId = currentSessionId;
+            // Fire-and-forget: notes are generated after the session ends
+            setTimeout(() => maybeGenerateNotes(closingSessionId), 500);
+
+            if (currentProviderMode === 'fast') {
+                getFastAi().closeFastSession();
+                closeTransportLog();
+                return { success: true, sessionId: closingSessionId };
+            }
 
             if (currentProviderMode === 'cloud') {
                 closeCloud();

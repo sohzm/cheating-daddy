@@ -255,6 +255,56 @@ export class HistoryView extends LitElement {
                 border: 1px dashed var(--border);
                 border-radius: var(--radius-sm);
             }
+
+            .ask-wrap {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .ask-answer,
+            .notes-body {
+                font-size: var(--font-size-sm);
+                color: var(--text-primary);
+                line-height: 1.5;
+                padding: 8px 12px;
+                border: 1px solid var(--border);
+                border-radius: var(--radius-sm);
+                background: var(--bg-surface);
+                max-height: 260px;
+                overflow-y: auto;
+                user-select: text;
+            }
+
+            .notes-body {
+                max-height: none;
+            }
+
+            .detail-actions {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+
+            .action-btn {
+                background: var(--bg-elevated);
+                border: 1px solid var(--border);
+                color: var(--text-primary);
+                border-radius: var(--radius-sm);
+                font-size: var(--font-size-xs);
+                padding: 5px 10px;
+                cursor: pointer;
+            }
+
+            .action-btn:hover:not(:disabled) {
+                border-color: var(--accent);
+            }
+
+            .action-message {
+                font-size: var(--font-size-xs);
+                color: var(--text-muted);
+            }
         `,
     ];
 
@@ -265,10 +315,18 @@ export class HistoryView extends LitElement {
         loading: { type: Boolean },
         activeTab: { type: String },
         searchQuery: { type: String },
+        _notesBusy: { state: true },
+        _actionMessage: { state: true },
+        _askBusy: { state: true },
+        _askAnswer: { state: true },
     };
 
     constructor() {
         super();
+        this._notesBusy = false;
+        this._actionMessage = '';
+        this._askBusy = false;
+        this._askAnswer = '';
         this.sessions = [];
         this.selectedSession = null;
         this.selectedSessionId = null;
@@ -297,7 +355,8 @@ export class HistoryView extends LitElement {
             if (session) {
                 this.selectedSession = session;
                 this.selectedSessionId = sessionId;
-                this.activeTab = 'conversation';
+                this._actionMessage = '';
+                this.activeTab = session.notes?.markdown ? 'notes' : session.transcript?.length ? 'transcript' : 'conversation';
                 this.requestUpdate();
             }
         } catch (error) {
@@ -313,6 +372,63 @@ export class HistoryView extends LitElement {
 
     handleSearchInput(e) {
         this.searchQuery = e.target.value;
+    }
+
+    // LLM output is rendered as HTML in a nodeIntegration window, so strip anything executable
+    renderSafeMarkdown(markdown) {
+        const raw = window.marked ? window.marked.parse(markdown || '') : (markdown || '').replace(/</g, '&lt;');
+        const doc = new DOMParser().parseFromString(raw, 'text/html');
+        doc.querySelectorAll('script,iframe,object,embed,style,link,meta,form').forEach(el => el.remove());
+        doc.querySelectorAll('*').forEach(el => {
+            for (const attr of [...el.attributes]) {
+                const value = attr.value.trim().toLowerCase();
+                if (attr.name.startsWith('on') || ((attr.name === 'href' || attr.name === 'src') && value.startsWith('javascript:'))) {
+                    el.removeAttribute(attr.name);
+                }
+            }
+        });
+        return doc.body.innerHTML;
+    }
+
+    updated(changed) {
+        super.updated?.(changed);
+        const notesEl = this.shadowRoot.querySelector('#notesBody');
+        if (notesEl) notesEl.innerHTML = this.renderSafeMarkdown(this.selectedSession?.notes?.markdown || '');
+        const askEl = this.shadowRoot.querySelector('#askBody');
+        if (askEl) askEl.innerHTML = this.renderSafeMarkdown(this._askAnswer);
+    }
+
+    async generateNotes() {
+        if (!this.selectedSessionId || this._notesBusy) return;
+        this._notesBusy = true;
+        this._actionMessage = 'Writing notes...';
+        const result = await cheatingDaddy.storage.generateNotes(this.selectedSessionId);
+        this._notesBusy = false;
+        if (result.success) {
+            this.selectedSession = await cheatingDaddy.storage.getSession(this.selectedSessionId);
+            this.activeTab = 'notes';
+            this._actionMessage = '';
+        } else {
+            this._actionMessage = 'Notes failed: ' + result.error;
+        }
+    }
+
+    async exportSession() {
+        if (!this.selectedSessionId) return;
+        const result = await cheatingDaddy.storage.exportSession(this.selectedSessionId);
+        if (result.success) this._actionMessage = 'Saved to ' + result.path;
+        else if (!result.canceled) this._actionMessage = 'Export failed: ' + result.error;
+    }
+
+    async askHistory(e) {
+        if (e.key !== 'Enter' || this._askBusy) return;
+        const question = e.target.value.trim();
+        if (!question) return;
+        this._askBusy = true;
+        this._askAnswer = '_Searching your sessions..._';
+        const result = await cheatingDaddy.storage.askHistory(question);
+        this._askBusy = false;
+        this._askAnswer = result.success ? result.data : `**Error:** ${result.error}`;
     }
 
     formatDate(timestamp) {
@@ -337,6 +453,7 @@ export class HistoryView extends LitElement {
             meeting: 'Business Meeting',
             presentation: 'Presentation',
             negotiation: 'Negotiation',
+            coding: 'Coding Interview',
             exam: 'Exam Assistant',
         };
     }
@@ -383,30 +500,56 @@ export class HistoryView extends LitElement {
     renderTabContent() {
         if (!this.selectedSession) return html`<div class="empty">Select a session.</div>`;
 
+        if (this.activeTab === 'notes') {
+            if (!this.selectedSession.notes?.markdown) {
+                return html`<div class="empty">No notes yet. Press "Generate notes" to write a summary, action items and a follow-up email.</div>`;
+            }
+            return html`<div class="notes-body" id="notesBody"></div>`;
+        }
+
+        if (this.activeTab === 'transcript') {
+            const transcript = this.selectedSession.transcript || [];
+            if (!transcript.length) return html`<div class="empty">No transcript for this session.</div>`;
+            return transcript.map(
+                entry => html`
+                    <div class="message-row ${entry.speaker === 'you' ? 'ai' : 'user'}">
+                        <div class="message">
+                            <div class="message-body"><strong>${entry.speaker === 'you' ? 'You' : 'Them'}:</strong> ${entry.text}</div>
+                            <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
+                        </div>
+                    </div>
+                `
+            );
+        }
+
         if (this.activeTab === 'conversation') {
             const messages = this.collectConversation(this.selectedSession);
             if (!messages.length) return html`<div class="empty">No conversation data.</div>`;
-            return messages.map(msg => html`
-                <div class="message-row ${msg.type}">
-                    <div class="message">
-                        <div class="message-body">${msg.content}</div>
-                        <div class="message-meta">${this.formatTime(msg.timestamp)}</div>
+            return messages.map(
+                msg => html`
+                    <div class="message-row ${msg.type}">
+                        <div class="message">
+                            <div class="message-body">${msg.content}</div>
+                            <div class="message-meta">${this.formatTime(msg.timestamp)}</div>
+                        </div>
                     </div>
-                </div>
-            `);
+                `
+            );
         }
 
         if (this.activeTab === 'screen') {
             const screen = this.selectedSession.screenAnalysisHistory || [];
             if (!screen.length) return html`<div class="empty">No screen analysis data.</div>`;
-            return screen.map(entry => html`
-                <div class="message-row screen">
-                    <div class="message">
-                        <div class="message-body">${entry.response || ''}</div>
-                        <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
+            return screen.map(
+                entry => html`
+                    <div class="message-row screen">
+                        <div class="message">
+                            <div class="message-body">${entry.response || ''}</div>
+                            <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
+                        </div>
                     </div>
-                </div>
-            `);
+                `
+            );
         }
 
         const profile = this.selectedSession.profile;
@@ -414,18 +557,26 @@ export class HistoryView extends LitElement {
         if (!profile && !prompt) return html`<div class="empty">No context saved for this session.</div>`;
 
         return html`
-            ${profile ? html`
-                <div class="context-row">
-                    <span class="context-key">Profile</span>
-                    <span class="context-value">${this.getProfileNames()[profile] || profile}</span>
-                </div>
-            ` : ''}
-            ${prompt ? html`
-                <div class="context-row">
-                    <span class="context-key">Prompt</span>
-                    <span class="context-value">${prompt}</span>
-                </div>
-            ` : ''}
+            ${
+                profile
+                    ? html`
+                          <div class="context-row">
+                              <span class="context-key">Profile</span>
+                              <span class="context-value">${this.getProfileNames()[profile] || profile}</span>
+                          </div>
+                      `
+                    : ''
+            }
+            ${
+                prompt
+                    ? html`
+                          <div class="context-row">
+                              <span class="context-key">Prompt</span>
+                              <span class="context-value">${prompt}</span>
+                          </div>
+                      `
+                    : ''
+            }
         `;
     }
 
@@ -434,33 +585,54 @@ export class HistoryView extends LitElement {
         return html`
             <div class="page-title">History</div>
 
-            <div class="search-wrap">
-                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8"/>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                </svg>
+            <div class="ask-wrap">
                 <input
                     class="control"
                     type="text"
-                    placeholder="Search sessions..."
-                    .value=${this.searchQuery}
-                    @input=${this.handleSearchInput}
+                    placeholder="Ask your past sessions, e.g. what salary did I mention last time?  (Enter)"
+                    ?disabled=${this._askBusy}
+                    @keydown=${e => this.askHistory(e)}
                 />
+                ${this._askAnswer ? html`<div class="ask-answer" id="askBody"></div>` : ''}
+            </div>
+
+            <div class="search-wrap">
+                <svg
+                    class="search-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                >
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input class="control" type="text" placeholder="Search sessions..." .value=${this.searchQuery} @input=${this.handleSearchInput} />
             </div>
 
             <section class="list-shell">
                 <div class="sessions-list">
                     ${this.loading ? html`<div class="empty" style="margin:var(--space-md);">Loading sessions...</div>` : ''}
                     ${!this.loading && filteredSessions.length === 0 ? html`<div class="empty" style="margin:var(--space-md);">No matching sessions.</div>` : ''}
-                    ${!this.loading ? filteredSessions.map(session => html`
-                        <button class="session-card" @click=${() => this.openSession(session.sessionId)}>
-                            <div class="session-left">
-                                <span class="session-profile">${this._getProfileLabel(session)}</span>
-                                <span class="session-date">${this.formatDate(session.createdAt)} · ${this.formatTime(session.createdAt)}</span>
-                            </div>
-                            ${session.messageCount > 0 ? html`<span class="session-badge">${session.messageCount}</span>` : ''}
-                        </button>
-                    `) : ''}
+                    ${
+                        !this.loading
+                            ? filteredSessions.map(
+                                  session => html`
+                                      <button class="session-card" @click=${() => this.openSession(session.sessionId)}>
+                                          <div class="session-left">
+                                              <span class="session-profile">${this._getProfileLabel(session)}</span>
+                                              <span class="session-date"
+                                                  >${this.formatDate(session.createdAt)} · ${this.formatTime(session.createdAt)}</span
+                                              >
+                                          </div>
+                                          ${session.messageCount > 0 ? html`<span class="session-badge">${session.messageCount}</span>` : ''}
+                                      </button>
+                                  `
+                              )
+                            : ''
+                    }
                 </div>
             </section>
         `;
@@ -474,35 +646,81 @@ export class HistoryView extends LitElement {
             <div class="page-title">Session Detail</div>
             <div class="detail-top">
                 <button class="back-btn" @click=${this.closeSession}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="15 18 9 12 15 6"/>
+                    <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    >
+                        <polyline points="15 18 9 12 15 6" />
                     </svg>
                 </button>
-                <span class="detail-info">${this._getProfileLabel(this.selectedSession)} · ${this.formatDate(this.selectedSession.createdAt)} · ${this.formatTime(this.selectedSession.createdAt)}</span>
+                <span class="detail-info"
+                    >${this._getProfileLabel(this.selectedSession)} · ${this.formatDate(this.selectedSession.createdAt)} ·
+                    ${this.formatTime(this.selectedSession.createdAt)}</span
+                >
+            </div>
+            <div class="detail-actions">
+                <button class="action-btn" ?disabled=${this._notesBusy} @click=${() => this.generateNotes()}>
+                    ${this._notesBusy ? 'Writing...' : this.selectedSession.notes?.markdown ? 'Regenerate notes' : 'Generate notes'}
+                </button>
+                <button class="action-btn" @click=${() => this.exportSession()}>Export .md</button>
+                ${this._actionMessage ? html`<span class="action-message">${this._actionMessage}</span>` : ''}
             </div>
             <div class="tab-row">
-                <button class="tab-btn ${this.activeTab === 'conversation' ? 'active' : ''}" @click=${() => { this.activeTab = 'conversation'; }}>
+                <button
+                    class="tab-btn ${this.activeTab === 'notes' ? 'active' : ''}"
+                    @click=${() => {
+                        this.activeTab = 'notes';
+                    }}
+                >
+                    Notes
+                </button>
+                <button
+                    class="tab-btn ${this.activeTab === 'transcript' ? 'active' : ''}"
+                    @click=${() => {
+                        this.activeTab = 'transcript';
+                    }}
+                >
+                    Transcript (${this.selectedSession.transcript?.length || 0})
+                </button>
+                <button
+                    class="tab-btn ${this.activeTab === 'conversation' ? 'active' : ''}"
+                    @click=${() => {
+                        this.activeTab = 'conversation';
+                    }}
+                >
                     Conversation (${conversationCount})
                 </button>
-                <button class="tab-btn ${this.activeTab === 'screen' ? 'active' : ''}" @click=${() => { this.activeTab = 'screen'; }}>
+                <button
+                    class="tab-btn ${this.activeTab === 'screen' ? 'active' : ''}"
+                    @click=${() => {
+                        this.activeTab = 'screen';
+                    }}
+                >
                     Screen (${screenCount})
                 </button>
-                <button class="tab-btn ${this.activeTab === 'context' ? 'active' : ''}" @click=${() => { this.activeTab = 'context'; }}>
+                <button
+                    class="tab-btn ${this.activeTab === 'context' ? 'active' : ''}"
+                    @click=${() => {
+                        this.activeTab = 'context';
+                    }}
+                >
                     Context
                 </button>
             </div>
-            <section class="details-scroll">
-                ${this.renderTabContent()}
-            </section>
+            <section class="details-scroll">${this.renderTabContent()}</section>
         `;
     }
 
     render() {
         return html`
             <div class="unified-page">
-                <div class="unified-wrap">
-                    ${this.selectedSession ? this.renderDetailView() : this.renderListView()}
-                </div>
+                <div class="unified-wrap">${this.selectedSession ? this.renderDetailView() : this.renderListView()}</div>
             </div>
         `;
     }

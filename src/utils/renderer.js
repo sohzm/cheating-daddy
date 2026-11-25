@@ -102,6 +102,54 @@ const storage = {
         return ipcRenderer.invoke('storage:clear-all');
     },
 
+    // Reference documents
+    async listDocuments() {
+        const result = await ipcRenderer.invoke('documents:list');
+        return result.success ? result.data : [];
+    },
+    async importDocuments() {
+        return ipcRenderer.invoke('documents:import');
+    },
+    async addTextDocument(payload) {
+        return ipcRenderer.invoke('documents:add-text', payload);
+    },
+    async updateDocument(id, changes) {
+        return ipcRenderer.invoke('documents:update', id, changes);
+    },
+    async deleteDocument(id) {
+        return ipcRenderer.invoke('documents:delete', id);
+    },
+
+    // Notes / history Q&A
+    async generateNotes(sessionId) {
+        return ipcRenderer.invoke('notes:generate', sessionId);
+    },
+    async exportSession(sessionId) {
+        return ipcRenderer.invoke('notes:export', sessionId);
+    },
+    async askHistory(question) {
+        return ipcRenderer.invoke('history:ask', question);
+    },
+
+    // Providers
+    async getProviderCatalog() {
+        const result = await ipcRenderer.invoke('providers:catalog');
+        return result.success ? result.data : [];
+    },
+    async listProviderModels(providerId) {
+        return ipcRenderer.invoke('providers:list-models', providerId);
+    },
+    async setProviderKey(providerId, key) {
+        const creds = await this.getCredentials();
+        const providerKeys = { ...(creds.providerKeys || {}), [providerId]: key };
+        const update = { providerKeys };
+        // Keep legacy fields in sync so the Gemini Live / Groq legacy paths still work
+        if (providerId === 'groq') update.groqApiKey = key;
+        if (providerId === 'gemini') update.apiKey = key;
+        if (providerId === 'openai') update.openaiKey = key;
+        return this.setCredentials(update);
+    },
+
     // Limits
     async getTodayLimits() {
         const result = await ipcRenderer.invoke('storage:get-today-limits');
@@ -151,6 +199,15 @@ async function initializeGemini(profile = 'interview', language = 'en-US') {
             cheatingDaddy.setStatus('error');
         }
     }
+}
+
+async function initializeFast(profile = 'interview', language = 'en-US') {
+    const prefs = await storage.getPreferences();
+    const result = await ipcRenderer.invoke('initialize-fast', profile, prefs.customPrompt || '', language);
+    if (!result.success) {
+        cheatingDaddy.setStatus('Error: ' + result.error);
+    }
+    return result;
 }
 
 async function initializeLocal(profile = 'interview') {
@@ -661,10 +718,211 @@ async function captureManualScreenshot(imageQuality = null) {
     );
 }
 
+async function ensureVideoReady() {
+    if (!mediaStream) return false;
+    if (!hiddenVideo) {
+        hiddenVideo = document.createElement('video');
+        hiddenVideo.srcObject = mediaStream;
+        hiddenVideo.muted = true;
+        hiddenVideo.playsInline = true;
+        await hiddenVideo.play();
+        await new Promise(resolve => {
+            if (hiddenVideo.readyState >= 2) return resolve();
+            hiddenVideo.onloadedmetadata = () => resolve();
+        });
+        offscreenCanvas = document.createElement('canvas');
+        offscreenContext = offscreenCanvas.getContext('2d');
+    }
+    return hiddenVideo.readyState >= 2;
+}
+
+function qualityToValue(quality) {
+    return { high: 0.85, medium: 0.6, low: 0.4 }[quality] || 0.6;
+}
+
+// Draw (a region of) the current frame into a new canvas, downscaled to maxWidth
+function grabFrame(rect = null, maxWidth = 1280) {
+    const srcW = hiddenVideo.videoWidth;
+    const srcH = hiddenVideo.videoHeight;
+    const sx = rect ? Math.round(rect.x * srcW) : 0;
+    const sy = rect ? Math.round(rect.y * srcH) : 0;
+    const sw = rect ? Math.max(1, Math.round(rect.w * srcW)) : srcW;
+    const sh = rect ? Math.max(1, Math.round(rect.h * srcH)) : srcH;
+    const scale = sw > maxWidth ? maxWidth / sw : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(sw * scale);
+    canvas.height = Math.round(sh * scale);
+    canvas.getContext('2d').drawImage(hiddenVideo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return canvas;
+}
+
+function canvasToBase64(canvas, quality) {
+    return canvas.toDataURL('image/jpeg', qualityToValue(quality)).split(',')[1];
+}
+
+async function captureRegionScreenshot() {
+    if (!(await ensureVideoReady())) {
+        cheatingDaddy.setStatus('Screen capture not ready');
+        return;
+    }
+    // Freeze the current frame at full resolution for the selector
+    const full = grabFrame(null, 3840);
+    const selection = await ipcRenderer.invoke('select-screen-region', full.toDataURL('image/jpeg', 0.9));
+    if (!selection.success) return;
+
+    const region = grabFrame(selection.rect, 1600);
+    const data = canvasToBase64(region, 'high');
+    cheatingDaddy.setStatus('Analyzing selection...');
+    const result = await ipcRenderer.invoke('send-image-content', { data, prompt: MANUAL_SCREENSHOT_PROMPT });
+    if (!result.success) cheatingDaddy.addNewResponse(`Error: ${result.error}`);
+}
+
+// ── Automatic screen monitoring (Fast mode) ──
+let autoScreenshotTimer = null;
+let lastFrameSignature = null;
+let autoScreenshotBusy = false;
+
+function frameSignature() {
+    const small = document.createElement('canvas');
+    small.width = 32;
+    small.height = 18;
+    const ctx = small.getContext('2d');
+    ctx.drawImage(hiddenVideo, 0, 0, 32, 18);
+    const data = ctx.getImageData(0, 0, 32, 18).data;
+    const gray = new Uint8Array(32 * 18);
+    for (let i = 0; i < gray.length; i++) gray[i] = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3;
+    return gray;
+}
+
+function frameChanged(a, b) {
+    if (!a || !b) return true;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]);
+    return diff / a.length > 6; // mean absolute difference on a 0-255 scale
+}
+
+async function autoScreenshotTick() {
+    if (autoScreenshotBusy || !(await ensureVideoReady())) return;
+    const signature = frameSignature();
+    if (!frameChanged(signature, lastFrameSignature)) return;
+    lastFrameSignature = signature;
+    autoScreenshotBusy = true;
+    try {
+        const data = canvasToBase64(grabFrame(null, 1280), currentImageQuality);
+        await ipcRenderer.invoke('send-image-content', { data, auto: true });
+    } finally {
+        autoScreenshotBusy = false;
+    }
+}
+
+function startAutoScreenshots(intervalSeconds) {
+    stopAutoScreenshots();
+    const seconds = parseInt(intervalSeconds, 10);
+    if (!seconds || seconds < 5) return;
+    lastFrameSignature = null;
+    autoScreenshotTimer = setInterval(autoScreenshotTick, seconds * 1000);
+    console.log(`Auto screen monitoring every ${seconds}s`);
+}
+
+function stopAutoScreenshots() {
+    if (autoScreenshotTimer) clearInterval(autoScreenshotTimer);
+    autoScreenshotTimer = null;
+}
+
+// ── Push-to-talk (toggle): record the mic, then ask the assistant ──
+let pttStream = null;
+let pttContext = null;
+let pttProcessor = null;
+let pttChunks = [];
+
+function releasePushToTalk() {
+    pttProcessor?.disconnect();
+    pttContext?.close();
+    pttStream?.getTracks().forEach(t => t.stop());
+    pttStream = pttContext = pttProcessor = null;
+}
+
+async function togglePushToTalk() {
+    if (pttProcessor) {
+        const chunks = pttChunks;
+        pttChunks = [];
+        releasePushToTalk();
+        cheatingDaddy.element().setPushToTalk?.(false);
+
+        const total = chunks.reduce((n, c) => n + c.length, 0);
+        const merged = new Float32Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+            merged.set(c, offset);
+            offset += c.length;
+        }
+        const pcm16 = convertFloat32ToInt16(merged);
+        const result = await ipcRenderer.invoke('fast-push-to-talk', arrayBufferToBase64(pcm16.buffer));
+        if (!result.success) cheatingDaddy.setStatus('Push-to-talk: ' + result.error);
+        return;
+    }
+
+    try {
+        pttStream = await navigator.mediaDevices.getUserMedia({
+            audio: { sampleRate: SAMPLE_RATE, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: false,
+        });
+        pttContext = new AudioContext({ sampleRate: SAMPLE_RATE });
+        const source = pttContext.createMediaStreamSource(pttStream);
+        pttProcessor = pttContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
+        pttChunks = [];
+        pttProcessor.onaudioprocess = e => pttChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        source.connect(pttProcessor);
+        pttProcessor.connect(pttContext.destination);
+        cheatingDaddy.element().setPushToTalk?.(true);
+        cheatingDaddy.setStatus('Recording question... press again to send');
+    } catch (error) {
+        releasePushToTalk();
+        cheatingDaddy.setStatus('Microphone error: ' + error.message);
+    }
+}
+
+async function answerNow() {
+    const result = await ipcRenderer.invoke('fast-answer-now');
+    if (!result.success) cheatingDaddy.setStatus(result.error);
+}
+
+const TRANSFORMS = {
+    shorter: 'Rewrite your last answer to be about half as long. Keep the key point. Output only the rewritten answer.',
+    longer: 'Expand your last answer with more detail, a concrete example, and specifics from my background. Output only the expanded answer.',
+    simpler: 'Rewrite your last answer in plain, simple words that are easy to say out loud. Output only the rewritten answer.',
+    followups: 'List the 3 most likely follow-up questions to your last answer, each with a 1-2 sentence answer I can say.',
+};
+
+async function transformLastResponse(kind) {
+    let instruction = TRANSFORMS[kind];
+    if (kind === 'translate') {
+        const target = (preferencesCache?.translateLanguage || '').trim();
+        if (!target) return { success: false, error: 'Set a translate language first' };
+        instruction = `Translate your last answer into ${target}. Output only the translation.`;
+    }
+    if (!instruction) return { success: false, error: 'Unknown transform' };
+    return sendTextMessage(instruction);
+}
+
+ipcRenderer.on('shortcut-region-screenshot', () => {
+    if (cheatingDaddy.getCurrentView() === 'assistant') captureRegionScreenshot();
+});
+ipcRenderer.on('shortcut-answer-now', () => {
+    if (cheatingDaddy.getCurrentView() === 'assistant') answerNow();
+});
+ipcRenderer.on('shortcut-push-to-talk', () => {
+    if (cheatingDaddy.getCurrentView() === 'assistant') togglePushToTalk();
+});
+
 // Expose functions to global scope for external access
 window.captureManualScreenshot = captureManualScreenshot;
+window.captureRegionScreenshot = captureRegionScreenshot;
 
 function stopCapture() {
+    stopAutoScreenshots();
+    pttChunks = [];
+    releasePushToTalk();
     if (screenshotInterval) {
         clearInterval(screenshotInterval);
         screenshotInterval = null;
@@ -1085,6 +1343,13 @@ const cheatingDaddy = {
     updateCurrentResponse: response => cheatingDaddyApp.updateCurrentResponse(response),
 
     // Core functionality
+    initializeFast,
+    startAutoScreenshots,
+    stopAutoScreenshots,
+    captureRegionScreenshot,
+    togglePushToTalk,
+    answerNow,
+    transformLastResponse,
     initializeGemini,
     initializeCloud,
     initializeLocal,
