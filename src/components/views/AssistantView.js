@@ -387,6 +387,199 @@ export class AssistantView extends LitElement {
             border-color: var(--danger, #ef4444);
             color: var(--danger, #ef4444);
         }
+
+        .chip.on {
+            color: var(--text-primary);
+            border-color: var(--accent);
+            background: var(--bg-elevated);
+        }
+
+        .latency {
+            font-size: 10px;
+            color: var(--text-muted);
+            padding: 0 var(--space-md, 12px) 2px;
+            opacity: 0.8;
+        }
+
+        .requests {
+            margin: 0 var(--space-md, 12px) 4px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm, 6px);
+            max-height: 150px;
+            overflow-y: auto;
+            font-size: 11px;
+        }
+
+        .request-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 8px;
+            border-bottom: 1px solid var(--border);
+            cursor: pointer;
+        }
+
+        .request-row:last-child {
+            border-bottom: none;
+        }
+
+        .request-row.viewing {
+            background: var(--bg-elevated);
+        }
+
+        .request-q {
+            flex: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--text-secondary);
+        }
+
+        .request-row.followup .request-q {
+            padding-left: 12px;
+        }
+
+        .state {
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            padding: 1px 5px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        .state.generating {
+            color: var(--accent);
+            border-color: var(--accent);
+        }
+
+        .state.answered {
+            color: var(--success, #22c55e);
+            border-color: var(--success, #22c55e);
+        }
+
+        .state.to_answer,
+        .state.incomplete {
+            color: var(--warning, #f59e0b);
+            border-color: var(--warning, #f59e0b);
+        }
+
+        .mini-btn {
+            font-size: 10px;
+            padding: 1px 6px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm, 6px);
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+        }
+
+        .followup-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            padding: 0 var(--space-md, 12px) 4px;
+        }
+
+        .followup-row input {
+            flex: 1;
+            min-width: 140px;
+            font-size: 11px;
+            padding: 3px 8px;
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm, 6px);
+        }
+
+        .notepad {
+            margin: 0 var(--space-md, 12px) 4px;
+        }
+
+        .notepad textarea {
+            width: 100%;
+            box-sizing: border-box;
+            min-height: 70px;
+            resize: vertical;
+            font-size: 12px;
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm, 6px);
+            padding: 6px 8px;
+        }
+
+        .attachments {
+            display: flex;
+            gap: 6px;
+            padding: 0 var(--space-md, 12px) 4px;
+        }
+
+        .thumb {
+            position: relative;
+            width: 54px;
+            height: 34px;
+            border-radius: 4px;
+            border: 1px solid var(--border);
+            background-size: cover;
+            background-position: center;
+        }
+
+        .thumb button {
+            position: absolute;
+            top: -6px;
+            right: -6px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            border: none;
+            font-size: 10px;
+            line-height: 16px;
+            padding: 0;
+            cursor: pointer;
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+        }
+
+        .skill-menu {
+            margin: 0 var(--space-md, 12px) 4px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm, 6px);
+            background: var(--bg-elevated);
+            font-size: 11px;
+        }
+
+        .skill-item {
+            padding: 4px 8px;
+            cursor: pointer;
+            color: var(--text-secondary);
+        }
+
+        .skill-item:hover,
+        .skill-item.active {
+            background: var(--bg-hover);
+            color: var(--text-primary);
+        }
+
+        .mermaid-diagram {
+            background: #fff;
+            border-radius: 6px;
+            padding: 8px;
+            overflow-x: auto;
+            text-align: center;
+        }
+
+        .mermaid-diagram,
+        .mermaid-diagram * {
+            color: #1f2328 !important;
+        }
+
+        .mermaid-diagram svg {
+            max-width: 100%;
+            height: auto;
+        }
     `;
 
     static properties = {
@@ -401,10 +594,33 @@ export class AssistantView extends LitElement {
         isAnalyzing: { type: Boolean, state: true },
         _transcriptExpanded: { state: true },
         _translateLanguage: { state: true },
+        _requests: { state: true },
+        _showRequests: { state: true },
+        _viewRequestId: { state: true },
+        _paused: { state: true },
+        _latency: { state: true },
+        _attachments: { state: true },
+        _skills: { state: true },
+        _skillQuery: { state: true },
+        _customButtons: { state: true },
+        _showNotepad: { state: true },
+        _showMore: { state: true },
     };
 
     constructor() {
         super();
+        this._requests = [];
+        this._showRequests = false;
+        this._viewRequestId = null;
+        this._paused = false;
+        this._latency = null;
+        this._attachments = [];
+        this._skills = [];
+        this._skillQuery = null;
+        this._customButtons = [];
+        this._showNotepad = false;
+        this._showMore = false;
+        this._notepad = '';
         this.transcript = [];
         this.providerMode = 'fast';
         this.pushToTalkActive = false;
@@ -412,7 +628,10 @@ export class AssistantView extends LitElement {
         this._translateLanguage = '';
         cheatingDaddy.storage
             .getPreferences()
-            .then(prefs => (this._translateLanguage = prefs.translateLanguage || ''))
+            .then(prefs => {
+                this._translateLanguage = prefs.translateLanguage || '';
+                this._customButtons = Array.isArray(prefs.customButtons) ? prefs.customButtons.filter(b => b && b.label && b.prompt) : [];
+            })
             .catch(() => {});
         this.responses = [];
         this.currentResponseIndex = -1;
@@ -435,6 +654,10 @@ export class AssistantView extends LitElement {
     }
 
     getCurrentResponse() {
+        if (this._viewRequestId) {
+            const request = this._requests.find(r => r.id === this._viewRequestId);
+            if (request) return request.answer || `_${request.state === 'generating' ? 'Answering' : 'Waiting'}: ${request.question}_`;
+        }
         const profileNames = this.getProfileNames();
         return this.responses.length > 0 && this.currentResponseIndex >= 0
             ? this.responses[this.currentResponseIndex]
@@ -449,7 +672,7 @@ export class AssistantView extends LitElement {
                     gfm: true,
                     sanitize: false,
                 });
-                let rendered = window.marked.parse(content);
+                let rendered = this.sanitizeHtml(window.marked.parse(content));
                 rendered = this.wrapWordsInSpans(rendered);
                 return rendered;
             } catch (error) {
@@ -460,10 +683,70 @@ export class AssistantView extends LitElement {
         return content;
     }
 
+    // Model output is shown as HTML in a window with Node access, so drop anything that can run code
+    sanitizeHtml(raw) {
+        const doc = new DOMParser().parseFromString(raw, 'text/html');
+        doc.querySelectorAll('script,iframe,object,embed,style,link,meta,form,base').forEach(el => el.remove());
+        doc.querySelectorAll('*').forEach(el => {
+            for (const attr of [...el.attributes]) {
+                const value = attr.value.trim().toLowerCase();
+                if (attr.name.startsWith('on') || ((attr.name === 'href' || attr.name === 'src') && /^(javascript|vbscript|data):/.test(value))) {
+                    el.removeAttribute(attr.name);
+                }
+            }
+        });
+        return doc.body.innerHTML;
+    }
+
+    // Mermaid (5 MB) loads only the first time an answer contains a diagram
+    loadMermaid() {
+        if (window.mermaid) return Promise.resolve(window.mermaid);
+        if (!this.constructor._mermaidLoading) {
+            this.constructor._mermaidLoading = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'assets/mermaid-12.3.0.min.js';
+                script.onload = () => {
+                    window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', flowchart: { htmlLabels: false } });
+                    resolve(window.mermaid);
+                };
+                script.onerror = reject;
+                document.head.appendChild(script);
+            });
+        }
+        return this.constructor._mermaidLoading;
+    }
+
+    renderDiagrams(container) {
+        const blocks = container.querySelectorAll('pre code.language-mermaid');
+        if (!blocks.length) return;
+        clearTimeout(this._diagramTimer);
+        // Wait for streaming to settle so partial diagrams are not parsed
+        this._diagramTimer = setTimeout(async () => {
+            try {
+                const mermaid = await this.loadMermaid();
+                for (const code of container.querySelectorAll('pre code.language-mermaid')) {
+                    const source = code.textContent;
+                    const pre = code.closest('pre');
+                    try {
+                        const { svg } = await mermaid.render(`mmd${Date.now()}${Math.floor(Math.random() * 1e6)}`, source);
+                        const div = document.createElement('div');
+                        div.className = 'mermaid-diagram';
+                        div.innerHTML = svg;
+                        pre.replaceWith(div);
+                    } catch (error) {
+                        console.warn('Diagram did not parse:', error.message);
+                    }
+                }
+            } catch (error) {
+                console.warn('Mermaid failed to load:', error);
+            }
+        }, 600);
+    }
+
     wrapWordsInSpans(html) {
         const parser = new DOMParser();
         const doc = parser.parseFromString(html, 'text/html');
-        const tagsToSkip = ['PRE'];
+        const tagsToSkip = ['PRE', 'svg'];
 
         function wrap(node) {
             if (node.nodeType === Node.TEXT_NODE && node.textContent.trim() && !tagsToSkip.includes(node.parentNode.tagName)) {
@@ -544,11 +827,53 @@ export class AssistantView extends LitElement {
             ipcRenderer.on('scroll-response-up', this.handleScrollUp);
             ipcRenderer.on('scroll-response-down', this.handleScrollDown);
         }
+
+        const api = window.cheatingDaddy?.api;
+        if (api) {
+            this._unsubs = [
+                api.on('request-update', request => {
+                    const index = this._requests.findIndex(r => r.id === request.id);
+                    const list = [...this._requests];
+                    if (index === -1) list.push(request);
+                    else list[index] = request;
+                    this._requests = list;
+                    if (this._viewRequestId === request.id) this.updateResponseContent();
+                }),
+                api.on('request-removed', id => {
+                    this._requests = this._requests.filter(r => r.id !== id);
+                    if (this._viewRequestId === id) this._viewRequestId = null;
+                }),
+                api.on('requests-reset', () => {
+                    this._requests = [];
+                    this._viewRequestId = null;
+                    this._latency = null;
+                    this._paused = false;
+                    this._notepad = '';
+                }),
+                api.on('pause-state', paused => (this._paused = !!paused)),
+                api.on('latency-trace', trace => (this._latency = trace)),
+            ];
+            api.invoke('fast-get-requests')
+                .then(result => {
+                    if (Array.isArray(result?.data)) this._requests = result.data;
+                    else if (Array.isArray(result)) this._requests = result;
+                })
+                .catch(() => {});
+            api.invoke('skills:list')
+                .then(result => (this._skills = result.success ? result.data : []))
+                .catch(() => {});
+        }
     }
 
     disconnectedCallback() {
         super.disconnectedCallback();
         this._stopWaveformAnimation();
+        (this._unsubs || []).forEach(off => off());
+        this._unsubs = [];
+        if (this._notepadTimer) {
+            clearTimeout(this._notepadTimer);
+            window.cheatingDaddy?.api.invoke('session:save-notepad', this._notepad).catch(() => {});
+        }
 
         if (window.require) {
             const { ipcRenderer } = window.require('electron');
@@ -559,20 +884,150 @@ export class AssistantView extends LitElement {
         }
     }
 
+    get isFast() {
+        return this.providerMode === 'fast';
+    }
+
     async handleSendText() {
         const textInput = this.shadowRoot.querySelector('#textInput');
-        if (textInput && textInput.value.trim()) {
-            const message = textInput.value.trim();
-            textInput.value = '';
-            await this.onSendText(message);
+        const message = textInput?.value.trim() || '';
+        if (!message && !this._attachments.length) return;
+        textInput.value = '';
+        this._skillQuery = null;
+        if (this.isFast && this._attachments.length) {
+            const images = this._attachments;
+            this._attachments = [];
+            const result = await cheatingDaddy.api.invoke('fast-ask', { text: message, images, useTranscript: true });
+            if (!result.success) cheatingDaddy.setStatus('Error: ' + result.error);
+            this._viewRequestId = null;
+            return;
         }
+        this._viewRequestId = null;
+        await this.onSendText(message);
+    }
+
+    filteredSkills() {
+        if (this._skillQuery === null) return [];
+        return this._skills.filter(s => s.name.startsWith(this._skillQuery)).slice(0, 6);
+    }
+
+    handleTextInput(e) {
+        const match = this.isFast ? /^\/([a-z0-9-]*)$/.exec(e.target.value) : null;
+        this._skillQuery = match ? match[1] : null;
+        this._skillIndex = 0;
+    }
+
+    pickSkill(skill) {
+        const input = this.shadowRoot.querySelector('#textInput');
+        input.value = `/${skill.name} `;
+        this._skillQuery = null;
+        input.focus();
     }
 
     handleTextKeydown(e) {
+        const skills = this.filteredSkills();
+        if (skills.length && (e.key === 'Tab' || (e.key === 'Enter' && !e.target.value.includes(' ')))) {
+            e.preventDefault();
+            this.pickSkill(skills[Math.min(this._skillIndex || 0, skills.length - 1)]);
+            return;
+        }
+        if (skills.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            this._skillIndex = ((this._skillIndex || 0) + (e.key === 'ArrowDown' ? 1 : skills.length - 1)) % skills.length;
+            this.requestUpdate();
+            return;
+        }
+        if (e.key === 'Escape') this._skillQuery = null;
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             this.handleSendText();
         }
+    }
+
+    addAttachment(base64) {
+        if (!base64) return;
+        if (this._attachments.length >= 6) return cheatingDaddy.setStatus('Up to 6 images per question');
+        this._attachments = [...this._attachments, base64];
+    }
+
+    async attachScreen() {
+        const data = await cheatingDaddy.grabScreenshot();
+        if (!data) return cheatingDaddy.setStatus('Screen capture not ready');
+        this.addAttachment(data);
+    }
+
+    // Images pasted or dropped are re-encoded as JPEG, max 1600 px wide
+    readImageFile(file) {
+        if (!file || !file.type.startsWith('image/') || file.size > 15 * 1024 * 1024) return;
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            const scale = Math.min(1, 1600 / img.width);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            URL.revokeObjectURL(url);
+            this.addAttachment(canvas.toDataURL('image/jpeg', 0.8).split(',')[1]);
+        };
+        img.src = url;
+    }
+
+    handlePaste(e) {
+        if (!this.isFast) return;
+        for (const item of e.clipboardData?.items || []) {
+            if (item.kind === 'file' && item.type.startsWith('image/')) {
+                e.preventDefault();
+                this.readImageFile(item.getAsFile());
+            }
+        }
+    }
+
+    handleDrop(e) {
+        if (!this.isFast) return;
+        e.preventDefault();
+        for (const file of e.dataTransfer?.files || []) this.readImageFile(file);
+    }
+
+    async runAction(kind, instruction) {
+        this._viewRequestId = null;
+        const result = await cheatingDaddy.api.invoke('fast-action', { kind, instruction });
+        if (!result.success) cheatingDaddy.setStatus('Error: ' + result.error);
+    }
+
+    async togglePause() {
+        const result = await cheatingDaddy.api.invoke('fast-pause', !this._paused);
+        if (result.success) this._paused = result.paused;
+    }
+
+    async answerRequest(id, e) {
+        e?.stopPropagation();
+        this._viewRequestId = id;
+        const result = await cheatingDaddy.api.invoke('fast-answer-request', id);
+        if (!result.success) cheatingDaddy.setStatus(result.error);
+    }
+
+    async sendFollowUp(parentId, text) {
+        const value = (text || '').trim();
+        if (!parentId || !value) return;
+        const result = await cheatingDaddy.api.invoke('fast-followup', { parentId, text: value });
+        if (result.success) this._viewRequestId = result.requestId || null;
+        else cheatingDaddy.setStatus(result.error);
+    }
+
+    handleNotepadInput(e) {
+        this._notepad = e.target.value;
+        clearTimeout(this._notepadTimer);
+        this._notepadTimer = setTimeout(() => {
+            this._notepadTimer = null;
+            cheatingDaddy.api.invoke('session:save-notepad', this._notepad).catch(() => {});
+        }, 800);
+    }
+
+    // The request whose follow-ups are offered: the one being viewed, else the latest answered one
+    focusRequest() {
+        if (this._viewRequestId) return this._requests.find(r => r.id === this._viewRequestId);
+        return [...this._requests].reverse().find(r => r.state === 'answered' && r.kind !== 'vision');
     }
 
     async handleScreenAnswer() {
@@ -737,8 +1192,13 @@ export class AssistantView extends LitElement {
 
     updated(changedProperties) {
         super.updated(changedProperties);
-        if (changedProperties.has('responses') || changedProperties.has('currentResponseIndex')) {
+        if (changedProperties.has('responses') || changedProperties.has('currentResponseIndex') || changedProperties.has('_viewRequestId')) {
             this.updateResponseContent();
+        }
+        // Following live: a newly streamed answer takes over the main view
+        if (changedProperties.has('responses') && this._viewRequestId) {
+            const viewed = this._requests.find(r => r.id === this._viewRequestId);
+            if (!viewed || viewed.state === 'answered') this._viewRequestId = null;
         }
 
         if (changedProperties.has('isAnalyzing')) {
@@ -762,6 +1222,7 @@ export class AssistantView extends LitElement {
             const currentResponse = this.getCurrentResponse();
             const renderedResponse = this.renderMarkdown(currentResponse);
             container.innerHTML = renderedResponse;
+            this.renderDiagrams(container);
             if (this.shouldAnimateResponse) {
                 this.dispatchEvent(new CustomEvent('response-animation-complete', { bubbles: true, composed: true }));
             }
@@ -823,7 +1284,152 @@ export class AssistantView extends LitElement {
                           </button>`
                         : ''
                 }
+                ${
+                    isFast
+                        ? html`
+                              <button
+                                  class="chip ${this._paused ? 'recording' : ''}"
+                                  title="Pause automatic answers (transcript keeps running)"
+                                  @click=${() => this.togglePause()}
+                              >
+                                  ${this._paused ? '▶ Resume' : '❚❚ Pause'}
+                              </button>
+                              <button class="chip ${this._showRequests ? 'on' : ''}" @click=${() => (this._showRequests = !this._showRequests)}>
+                                  Requests${this._requests.length ? ` (${this._requests.length})` : ''}
+                              </button>
+                              <button class="chip ${this._showMore ? 'on' : ''}" @click=${() => (this._showMore = !this._showMore)}>Actions</button>
+                              <button class="chip ${this._showNotepad ? 'on' : ''}" @click=${() => (this._showNotepad = !this._showNotepad)}>
+                                  Notepad
+                              </button>
+                          `
+                        : ''
+                }
             </div>
+            ${
+                isFast && this._showMore
+                    ? html`<div class="quick-actions">
+                          <button class="chip primary" @click=${() => this.runAction('what_to_answer')}>What should I say?</button>
+                          <button class="chip" @click=${() => this.runAction('missed')}>What did I miss?</button>
+                          <button class="chip" @click=${() => this.runAction('recap')}>Recap</button>
+                          <button class="chip" @click=${() => this.runAction('tldr')}>TL;DR</button>
+                          <button class="chip" @click=${() => this.runAction('todos')}>My todos</button>
+                          <button class="chip" @click=${() => this.runAction('draw')}>Draw it</button>
+                          ${this._customButtons.map(b => html`<button class="chip" title=${b.prompt} @click=${() => this.runAction('custom', b.prompt)}>${b.label}</button>`)}
+                      </div>`
+                    : ''
+            }
+        `;
+    }
+
+    _renderRequests() {
+        if (!this.isFast || !this._showRequests) return '';
+        if (!this._requests.length)
+            return html`<div class="requests">
+                <div class="request-row"><span class="request-q">No requests yet</span></div>
+            </div>`;
+        const label = { to_answer: 'to answer', waiting: 'queued', generating: 'answering', answered: 'answered', incomplete: 'incomplete' };
+        return html`
+            <div class="requests">
+                <div class="request-row ${this._viewRequestId ? '' : 'viewing'}" @click=${() => (this._viewRequestId = null)}>
+                    <span class="state answered">live</span><span class="request-q">Follow live answers</span>
+                </div>
+                ${[...this._requests].reverse().map(
+                    r => html`
+                        <div
+                            class="request-row ${r.parentId ? 'followup' : ''} ${this._viewRequestId === r.id ? 'viewing' : ''}"
+                            @click=${() => (this._viewRequestId = r.id)}
+                        >
+                            <span class="state ${r.state}">${label[r.state] || r.state}</span>
+                            <span class="request-q" title=${r.question}>${r.parentId ? '↳ ' : ''}${r.question}</span>
+                            ${
+                                r.state === 'to_answer' || r.state === 'incomplete'
+                                    ? html`<button class="mini-btn" @click=${e => this.answerRequest(r.id, e)}>Answer</button>`
+                                    : r.state === 'answered'
+                                      ? html`<button class="mini-btn" title="Answer again" @click=${e => this.answerRequest(r.id, e)}>↻</button>`
+                                      : ''
+                            }
+                        </div>
+                    `
+                )}
+            </div>
+        `;
+    }
+
+    _renderFollowUps() {
+        if (!this.isFast) return '';
+        const request = this.focusRequest();
+        if (!request || request.state !== 'answered') return '';
+        return html`
+            <div class="followup-row">
+                ${(request.followups || []).slice(0, 3).map(q => html`<button class="chip" @click=${() => this.sendFollowUp(request.id, q)}>${q}</button>`)}
+                <input
+                    placeholder="Follow up on this answer..."
+                    @keydown=${e => {
+                        if (e.key === 'Enter') {
+                            this.sendFollowUp(request.id, e.target.value);
+                            e.target.value = '';
+                        }
+                    }}
+                />
+            </div>
+        `;
+    }
+
+    _renderLatency() {
+        const t = this._latency;
+        if (!this.isFast || !t || this._viewRequestId) return '';
+        const parts = [];
+        if (t.sttMs) parts.push(`speech ${t.sttMs} ms`);
+        if (t.judgeMs) parts.push(`detect ${t.judgeMs} ms`);
+        if (t.firstTokenMs) parts.push(`first word ${t.firstTokenMs} ms`);
+        if (t.totalMs) parts.push(`done ${(t.totalMs / 1000).toFixed(1)} s`);
+        if (t.provider) parts.push(t.provider);
+        return parts.length ? html`<div class="latency">${parts.join(' · ')}</div>` : '';
+    }
+
+    _renderComposerExtras() {
+        const skills = this.filteredSkills();
+        return html`
+            ${
+                this._showNotepad
+                    ? html`<div class="notepad">
+                          <textarea
+                              placeholder="Your private notes, saved with this session and used for the post-call notes"
+                              .value=${this._notepad}
+                              @input=${e => this.handleNotepadInput(e)}
+                          ></textarea>
+                      </div>`
+                    : ''
+            }
+            ${
+                skills.length
+                    ? html`<div class="skill-menu">
+                          ${skills.map(
+                              (s, i) =>
+                                  html`<div
+                                      class="skill-item ${i === (this._skillIndex || 0) ? 'active' : ''}"
+                                      @mousedown=${e => (e.preventDefault(), this.pickSkill(s))}
+                                  >
+                                      /${s.name} <span style="opacity:.6">${s.description}</span>
+                                  </div>`
+                          )}
+                      </div>`
+                    : ''
+            }
+            ${
+                this._attachments.length
+                    ? html`<div class="attachments">
+                          ${this._attachments.map(
+                              (data, i) =>
+                                  html`<div class="thumb" style="background-image:url(data:image/jpeg;base64,${data})">
+                                      <button title="Remove" @click=${() => (this._attachments = this._attachments.filter((_, j) => j !== i))}>
+                                          ×
+                                      </button>
+                                  </div>`
+                          )}
+                      </div>`
+                    : ''
+            }
         `;
     }
 
@@ -870,11 +1476,26 @@ export class AssistantView extends LitElement {
                       `
                     : ''
             }
-            ${this._renderTranscript()} ${this._renderQuickActions()}
+            ${this._renderLatency()} ${this._renderFollowUps()} ${this._renderRequests()} ${this._renderTranscript()} ${this._renderQuickActions()}
+            ${this._renderComposerExtras()}
 
-            <div class="input-bar">
+            <div class="input-bar" @dragover=${e => e.preventDefault()} @drop=${e => this.handleDrop(e)}>
+                ${
+                    this.isFast
+                        ? html`<button class="chip" title="Attach a screenshot to your next question" @click=${() => this.attachScreen()}>
+                              + Screen
+                          </button>`
+                        : ''
+                }
                 <div class="input-bar-inner">
-                    <input type="text" id="textInput" placeholder="Type a message..." @keydown=${this.handleTextKeydown} />
+                    <input
+                        type="text"
+                        id="textInput"
+                        placeholder=${this.isFast ? 'Ask anything, / for skills, paste images...' : 'Type a message...'}
+                        @keydown=${this.handleTextKeydown}
+                        @input=${this.handleTextInput}
+                        @paste=${this.handlePaste}
+                    />
                 </div>
                 <button class="analyze-btn ${this.isAnalyzing ? 'analyzing' : ''}" @click=${this.handleScreenAnswer}>
                     <canvas class="analyze-canvas"></canvas>

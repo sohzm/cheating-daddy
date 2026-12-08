@@ -236,15 +236,60 @@ function buildSystemPrompt(promptParts, customPrompt = '', googleSearchEnabled =
     return sections.join('');
 }
 
+function getAnswerStyleInstructions() {
+    let prefs = {};
+    try {
+        prefs = require('../storage').getPreferences();
+    } catch {
+        return '';
+    }
+    const lines = [];
+    const length = {
+        short: 'Keep every answer to 1-2 sentences unless code is required.',
+        long: 'Give fuller answers with detail and one concrete example.',
+    }[prefs.answerLength];
+    if (length) lines.push(length);
+    const style = {
+        natural: 'Write in short, flowing spoken sentences. Avoid headings and long lists.',
+        structured: 'Structure answers in short steps or sections that are easy to scan.',
+    }[prefs.answerStyle];
+    if (style) lines.push(style);
+    const vocab = {
+        simple: 'Use simple everyday vocabulary (about CEFR B1).',
+        intermediate: 'Use clear professional vocabulary (about CEFR B2).',
+        advanced: 'Use rich, precise vocabulary (about CEFR C1).',
+    }[prefs.vocabLevel];
+    if (vocab) lines.push(vocab);
+    if (prefs.humanPersona !== false) {
+        lines.push(
+            'Sound like a real person speaking, not a chatbot: no preambles ("Great question", "Certainly", "As an AI"), no lectures, no disclaimers. Use first person and contractions. Be concrete.'
+        );
+    }
+    return lines.length ? `\n\nANSWER STYLE\n- ${lines.join('\n- ')}` : '';
+}
+
+function resolveProfileParts(profile) {
+    if (profilePrompts[profile]) return profilePrompts[profile];
+    try {
+        const modes = require('./modes');
+        if (modes.EXTRA_PROFILES[profile]) return modes.EXTRA_PROFILES[profile];
+        const custom = modes.getCustomProfile(profile);
+        if (custom) return custom;
+    } catch (error) {
+        console.error('Could not load modes:', error.message);
+    }
+    return profilePrompts.interview;
+}
+
 function getSystemPrompt(profile, customPrompt = '', googleSearchEnabled = true) {
-    const promptParts = profilePrompts[profile] || profilePrompts.interview;
+    const promptParts = resolveProfileParts(profile);
     let documentContext = '';
     try {
         documentContext = require('./documents').buildDocumentContext();
     } catch (error) {
         console.error('Could not load reference documents:', error.message);
     }
-    return buildSystemPrompt(promptParts, customPrompt, googleSearchEnabled) + documentContext;
+    return buildSystemPrompt(promptParts, customPrompt, googleSearchEnabled) + getAnswerStyleInstructions() + documentContext;
 }
 
 module.exports = {

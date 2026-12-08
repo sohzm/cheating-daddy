@@ -33,12 +33,31 @@ const DEFAULT_PREFERENCES = {
     sttModel: '',
     customBaseUrl: '',
     ollamaBaseUrl: '',
-    autoAnswerMode: 'question', // question | pause | manual
+    autoAnswerMode: 'smart', // smart | question | pause | manual
     responsePace: 'balanced', // fast | balanced | relaxed
     autoScreenshotInterval: 'off', // off | 15 | 30 | 60 | 120 | 300 (seconds)
     autoNotes: true,
     translateLanguage: '',
     hideFromTaskbar: true,
+    // Answers
+    answerLength: 'smart', // short | smart | long
+    answerStyle: 'auto', // auto | natural | structured
+    vocabLevel: 'auto', // auto | simple | intermediate | advanced
+    humanPersona: true,
+    suggestFollowups: true,
+    judgeModel: '',
+    sttLanguageMode: 'session', // session | auto
+    screenshotPrompt: '',
+    useTranscriptInAsk: true,
+    customButtons: [], // [{ label, instruction }] up to 4
+    // Memory / retrieval
+    embeddingProvider: 'local', // local | gemini | openai | ollama | custom
+    embeddingModel: '',
+    // Window
+    windowOpacity: 1,
+    captureDisplayId: '',
+    // Notes
+    autoDeleteDays: 'never', // never | 7 | 30 | 90
     selectedProfile: 'interview',
     selectedLanguage: 'en-US',
     selectedScreenshotInterval: '5',
@@ -420,18 +439,22 @@ function saveSession(sessionId, data) {
     // Load existing session to preserve metadata
     const existingSession = readJsonFile(sessionPath, null);
 
+    // Merge: fields not passed keep their saved values (title, tags, pinned, notepad, speakerNames...)
+    const merged = { ...(existingSession || {}) };
+    for (const [key, value] of Object.entries(data || {})) {
+        if (value !== undefined && key !== 'sessionId' && key !== 'createdAt') merged[key] = value;
+    }
     const sessionData = {
+        ...merged,
         sessionId,
         createdAt: existingSession?.createdAt || parseInt(sessionId),
         lastUpdated: Date.now(),
-        // Profile context - set once when session starts
-        profile: data.profile || existingSession?.profile || null,
-        customPrompt: data.customPrompt || existingSession?.customPrompt || null,
-        // Conversation data
-        conversationHistory: data.conversationHistory || existingSession?.conversationHistory || [],
-        screenAnalysisHistory: data.screenAnalysisHistory || existingSession?.screenAnalysisHistory || [],
-        transcript: data.transcript || existingSession?.transcript || [],
-        notes: data.notes !== undefined ? data.notes : existingSession?.notes || null,
+        profile: merged.profile || null,
+        customPrompt: merged.customPrompt || null,
+        conversationHistory: merged.conversationHistory || [],
+        screenAnalysisHistory: merged.screenAnalysisHistory || [],
+        transcript: merged.transcript || [],
+        notes: merged.notes || null,
     };
     return writeJsonFile(sessionPath, sessionData);
 }
@@ -473,6 +496,17 @@ function getAllSessions() {
                         customPrompt: data.customPrompt || null,
                         hasNotes: !!data.notes,
                         transcriptCount: data.transcript?.length || 0,
+                        title: data.title || '',
+                        tags: data.tags || [],
+                        pinned: !!data.pinned,
+                        favorite: !!data.favorite,
+                        archived: !!data.archived,
+                        folder: data.folder || '',
+                        kind: data.kind || 'session',
+                        preview: (data.notes?.markdown || data.transcript?.[0]?.text || data.conversationHistory?.[0]?.ai_response || '')
+                            .replace(/[#*_>`-]/g, '')
+                            .trim()
+                            .slice(0, 140),
                     };
                 }
                 return null;

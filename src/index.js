@@ -29,6 +29,17 @@ app.whenReady().then(async () => {
     setupGeminiIpcHandlers(geminiSessionRef);
     require('./utils/documents').setupDocumentIpcHandlers();
     require('./utils/notes').setupNotesIpcHandlers();
+    require('./utils/modes').setupModesIpcHandlers();
+    require('./utils/skills').setupSkillsIpcHandlers();
+    require('./utils/insights').setupInsightsIpcHandlers();
+    // Housekeeping off the startup path
+    setTimeout(() => {
+        try {
+            require('./utils/notes').purgeOldSessions();
+        } catch (error) {
+            console.warn('Auto-delete failed:', error.message);
+        }
+    }, 5000);
     setupStorageIpcHandlers();
     setupGeneralIpcHandlers();
 });

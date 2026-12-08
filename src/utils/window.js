@@ -36,13 +36,18 @@ function createWindow(sendToRenderer, geminiSessionRef) {
     session.defaultSession.setDisplayMediaRequestHandler(
         (request, callback) => {
             desktopCapturer.getSources({ types: ['screen'] }).then(sources => {
-                callback({ video: sources[0], audio: 'loopback' });
+                // The monitor chosen in Settings, else the primary one
+                const wanted = String(storage.getPreferences().captureDisplayId || '') || String(screen.getPrimaryDisplay().id);
+                const source = sources.find(s => String(s.display_id) === wanted) || sources[0];
+                callback({ video: source, audio: 'loopback' });
             });
         },
         { useSystemPicker: true }
     );
 
     mainWindow.setContentProtection(true);
+    const savedOpacity = Number(storage.getPreferences().windowOpacity);
+    if (savedOpacity >= 0.2 && savedOpacity < 1) mainWindow.setOpacity(savedOpacity);
     if (process.platform === 'win32') {
         mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
         mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
@@ -107,7 +112,36 @@ function getDefaultKeybinds() {
         regionScreenshot: isMac ? 'Cmd+Shift+Enter' : 'Ctrl+Shift+Enter',
         answerNow: isMac ? 'Cmd+Alt+Enter' : 'Ctrl+Alt+Enter',
         pushToTalk: isMac ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
+        quickAsk: isMac ? 'Cmd+Shift+K' : 'Ctrl+Shift+K',
+        opacityDown: isMac ? 'Cmd+Shift+,' : 'Ctrl+Shift+,',
+        opacityUp: isMac ? 'Cmd+Shift+.' : 'Ctrl+Shift+.',
     };
+}
+
+// Keeps the window's offset inside its display when moving it to another display
+function moveToDisplay(win, display) {
+    const current = screen.getDisplayMatching(win.getBounds());
+    if (current.id === display.id) return;
+    const [x, y] = win.getPosition();
+    const [w, h] = win.getSize();
+    const nx = display.workArea.x + Math.min(Math.max(0, x - current.workArea.x), Math.max(0, display.workArea.width - w));
+    const ny = display.workArea.y + Math.min(Math.max(0, y - current.workArea.y), Math.max(0, display.workArea.height - h));
+    win.setPosition(nx, ny);
+}
+
+function setWindowOpacity(win, value) {
+    const opacity = Math.round(Math.max(0.2, Math.min(1, Number(value) || 1)) * 100) / 100;
+    win.setOpacity(opacity);
+    try {
+        storage.updatePreference('windowOpacity', opacity);
+    } catch {}
+    return opacity;
+}
+
+// The display the capture stream uses (Settings → monitor), else the primary one
+function captureDisplay() {
+    const wanted = String(storage.getPreferences().captureDisplayId || '');
+    return (wanted && screen.getAllDisplays().find(d => String(d.id) === wanted)) || screen.getPrimaryDisplay();
 }
 
 function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessionRef) {
@@ -162,6 +196,8 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
                 if (mainWindow.isVisible()) {
                     mainWindow.hide();
                 } else {
+                    // Appear on the monitor the mouse is on
+                    moveToDisplay(mainWindow, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()));
                     mainWindow.showInactive();
                 }
             });
@@ -273,6 +309,26 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
         answerNow: 'shortcut-answer-now',
         pushToTalk: 'shortcut-push-to-talk',
     };
+    const windowActions = {
+        opacityDown: () => setWindowOpacity(mainWindow, mainWindow.getOpacity() - 0.1),
+        opacityUp: () => setWindowOpacity(mainWindow, mainWindow.getOpacity() + 0.1),
+        quickAsk: () => {
+            if (!mainWindow.isVisible()) moveToDisplay(mainWindow, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()));
+            mainWindow.setIgnoreMouseEvents(false);
+            mainWindow.show();
+            mainWindow.focus();
+            sendToRenderer('shortcut-quick-ask');
+        },
+    };
+    for (const [action, handler] of Object.entries(windowActions)) {
+        if (!keybinds[action]) continue;
+        try {
+            globalShortcut.register(keybinds[action], handler);
+        } catch (error) {
+            console.error(`Failed to register ${action} (${keybinds[action]}):`, error);
+        }
+    }
+
     for (const [action, channel] of Object.entries(rendererActions)) {
         if (!keybinds[action]) continue;
         try {
@@ -338,8 +394,8 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
     // selected rectangle as fractions of the frame.
     ipcMain.handle('select-screen-region', async (event, imageDataUrl) => {
         if (typeof imageDataUrl !== 'string' || !imageDataUrl.startsWith('data:image/')) return { success: false, error: 'Invalid image' };
-        // The capture stream uses the primary screen, so select on the same display
-        const display = screen.getPrimaryDisplay();
+        // Select on the display the capture stream uses
+        const display = captureDisplay();
         const selector = new BrowserWindow({
             x: display.bounds.x,
             y: display.bounds.y,
@@ -381,6 +437,22 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
                 selector.focus();
             });
         });
+    });
+
+    ipcMain.handle('window:set-opacity', (event, value) => {
+        if (mainWindow.isDestroyed()) return { success: false };
+        return { success: true, opacity: setWindowOpacity(mainWindow, value) };
+    });
+
+    ipcMain.handle('window:list-displays', () => {
+        const primary = screen.getPrimaryDisplay().id;
+        return {
+            success: true,
+            data: screen.getAllDisplays().map((d, i) => ({
+                id: String(d.id),
+                label: `${d.label || `Display ${i + 1}`} (${d.size.width}x${d.size.height})${d.id === primary ? ' · primary' : ''}`,
+            })),
+        };
     });
 
     ipcMain.handle('window-minimize', () => {

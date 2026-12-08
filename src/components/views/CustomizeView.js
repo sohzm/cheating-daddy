@@ -193,6 +193,12 @@ export class CustomizeView extends LitElement {
         isRestoring: { type: Boolean },
         clearStatusMessage: { type: String },
         clearStatusType: { type: String },
+        _windowOpacity: { state: true },
+        _displays: { state: true },
+        _captureDisplayId: { state: true },
+        _autoDeleteDays: { state: true },
+        _usage: { state: true },
+        _memoryStatus: { state: true },
     };
 
     constructor() {
@@ -213,6 +219,13 @@ export class CustomizeView extends LitElement {
         this.clearStatusType = '';
         this.backgroundTransparency = 0.8;
         this.fontSize = 20;
+        this._windowOpacity = 1;
+        this._displays = [];
+        this._captureDisplayId = '';
+        this._autoDeleteDays = 'never';
+        this._usage = null;
+        this._memoryStatus = '';
+        this._loadExtraSettings();
         this.audioMode = 'speaker_only';
         this.customPrompt = '';
         this.theme = 'dark';
@@ -244,6 +257,19 @@ export class CustomizeView extends LitElement {
     }
 
     getProfiles() {
+        if (!this._modesRequested) {
+            this._modesRequested = true;
+            window.cheatingDaddy?.api
+                .invoke('modes:list')
+                .then(r => {
+                    if (r.success) {
+                        this._modeList = r.data.map(m => ({ value: m.id, name: m.label }));
+                        this.requestUpdate();
+                    }
+                })
+                .catch(() => {});
+        }
+        if (this._modeList?.length) return this._modeList;
         return [
             { value: 'interview', name: 'Job Interview' },
             { value: 'sales', name: 'Sales Call' },
@@ -307,6 +333,9 @@ export class CustomizeView extends LitElement {
             regionScreenshot: isMac ? 'Cmd+Shift+Enter' : 'Ctrl+Shift+Enter',
             answerNow: isMac ? 'Cmd+Alt+Enter' : 'Ctrl+Alt+Enter',
             pushToTalk: isMac ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
+            quickAsk: isMac ? 'Cmd+Shift+K' : 'Ctrl+Shift+K',
+            opacityDown: isMac ? 'Cmd+Shift+,' : 'Ctrl+Shift+,',
+            opacityUp: isMac ? 'Cmd+Shift+.' : 'Ctrl+Shift+.',
         };
     }
 
@@ -326,6 +355,9 @@ export class CustomizeView extends LitElement {
             { key: 'regionScreenshot', name: 'Region Screenshot', description: 'Drag-select part of the screen and analyze it' },
             { key: 'answerNow', name: 'Answer Now', description: 'Answer what was just said (Fast mode)' },
             { key: 'pushToTalk', name: 'Ask by Voice', description: 'Press to record a question, press again to send (Fast mode)' },
+            { key: 'quickAsk', name: 'Quick Ask', description: 'Show the window and focus the question box' },
+            { key: 'opacityDown', name: 'More Transparent', description: 'Lower window opacity by 10%' },
+            { key: 'opacityUp', name: 'Less Transparent', description: 'Raise window opacity by 10%' },
         ];
     }
 
@@ -669,6 +701,123 @@ export class CustomizeView extends LitElement {
         `;
     }
 
+    async _loadExtraSettings() {
+        try {
+            const prefs = await cheatingDaddy.storage.getPreferences();
+            this._windowOpacity = Number(prefs.windowOpacity) || 1;
+            this._captureDisplayId = prefs.captureDisplayId || '';
+            this._autoDeleteDays = String(prefs.autoDeleteDays || 'never');
+            const displays = await cheatingDaddy.api.invoke('window:list-displays');
+            this._displays = displays.success ? displays.data : [];
+            const usage = await cheatingDaddy.api.invoke('usage:summary');
+            this._usage = usage.success ? usage.data : null;
+        } catch (error) {
+            console.warn('Could not load settings:', error);
+        }
+    }
+
+    async _setOpacity(value) {
+        const result = await cheatingDaddy.api.invoke('window:set-opacity', value);
+        if (result.success) this._windowOpacity = result.opacity;
+    }
+
+    async _setExtraPref(key, value, field) {
+        this[field] = value;
+        await cheatingDaddy.storage.updatePreference(key, value);
+    }
+
+    async _reindexMemory() {
+        this._memoryStatus = 'Rebuilding...';
+        const result = await cheatingDaddy.api.invoke('memory:reindex');
+        this._memoryStatus = result.success ? 'Memory index rebuilt' : 'Failed: ' + result.error;
+    }
+
+    renderWindowSection() {
+        return html`
+            <section class="surface">
+                <div class="surface-title">Window & Capture</div>
+                <div class="form-grid">
+                    <div class="form-group slider-wrap">
+                        <div class="slider-header">
+                            <label class="form-label">Window Opacity</label>
+                            <span class="slider-value">${Math.round(this._windowOpacity * 100)}%</span>
+                        </div>
+                        <input
+                            class="slider-input"
+                            type="range"
+                            min="0.2"
+                            max="1"
+                            step="0.05"
+                            .value=${this._windowOpacity}
+                            @input=${e => this._setOpacity(parseFloat(e.target.value))}
+                        />
+                        <div class="form-help">Also with Ctrl+Shift+, and Ctrl+Shift+. while the window is open.</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Monitor to capture</label>
+                        <select
+                            class="control"
+                            .value=${this._captureDisplayId}
+                            @change=${e => this._setExtraPref('captureDisplayId', e.target.value, '_captureDisplayId')}
+                        >
+                            <option value="" ?selected=${!this._captureDisplayId}>Primary display</option>
+                            ${this._displays.map(d => html`<option value=${d.id} ?selected=${d.id === this._captureDisplayId}>${d.label}</option>`)}
+                        </select>
+                        <div class="form-help">Used for screenshots and screen answers. Takes effect on the next session.</div>
+                    </div>
+                </div>
+            </section>
+        `;
+    }
+
+    renderActivitySection() {
+        const u = this._usage;
+        const fmt = n => (n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0));
+        const rows = Array.isArray(u) ? u : [];
+        const sum = field => rows.reduce((n, r) => n + (r[field] || 0), 0);
+        return html`
+            <section class="surface">
+                <div class="surface-title">Activity</div>
+                <div class="form-help">Counted on this computer only. Tokens are estimated (about 4 characters per token).</div>
+                ${
+                    !rows.length
+                        ? html`<div class="form-help">No usage recorded yet.</div>`
+                        : html`
+                              <div class="form-help">
+                                  Today: <b>${fmt(sum('todayRequests'))}</b> requests · ${fmt(sum('todayTokens'))} tokens. All time:
+                                  <b>${fmt(sum('requests'))}</b> requests · ${Math.round(sum('audioSeconds') / 60)} min audio transcribed.
+                              </div>
+                              ${
+                                  rows.length
+                                      ? html`<table style="width:100%;font-size:var(--font-size-xs);border-collapse:collapse;">
+                                            <tr style="text-align:left;color:var(--text-muted)">
+                                                <th>Provider · model</th>
+                                                <th>Requests</th>
+                                                <th>Tokens in/out</th>
+                                                <th>Audio</th>
+                                                <th>Errors</th>
+                                                <th>Avg time</th>
+                                            </tr>
+                                            ${rows.map(
+                                                r =>
+                                                    html`<tr>
+                                                        <td>${r.providerId} · ${r.model}</td>
+                                                        <td>${fmt(r.requests)}</td>
+                                                        <td>${fmt(r.inTokens)} / ${fmt(r.outTokens)}</td>
+                                                        <td>${Math.round((r.audioSeconds || 0) / 60)} min</td>
+                                                        <td>${r.errors || 0}</td>
+                                                        <td>${r.avgLatencyMs ? `${r.avgLatencyMs} ms` : '-'}</td>
+                                                    </tr>`
+                                            )}
+                                        </table>`
+                                      : ''
+                              }
+                          `
+                }
+            </section>
+        `;
+    }
+
     renderKeyboardSection() {
         return html`
             <section class="surface">
@@ -700,6 +849,26 @@ export class CustomizeView extends LitElement {
         return html`
             <section class="surface danger-surface">
                 <div class="surface-title danger">Privacy and Data</div>
+                <div class="form-group" style="margin-bottom:var(--space-sm)">
+                    <label class="form-label">Delete sessions automatically</label>
+                    <select
+                        class="control"
+                        .value=${this._autoDeleteDays}
+                        @change=${e => this._setExtraPref('autoDeleteDays', e.target.value, '_autoDeleteDays')}
+                    >
+                        ${[
+                            ['never', 'Never'],
+                            ['7', 'After 7 days'],
+                            ['30', 'After 30 days'],
+                            ['90', 'After 90 days'],
+                        ].map(([v, l]) => html`<option value=${v} ?selected=${this._autoDeleteDays === v}>${l}</option>`)}
+                    </select>
+                    <div class="form-help">Pinned and favorite sessions are kept. Everything is stored only on this computer.</div>
+                </div>
+                <div style="display:flex;gap:var(--space-sm);flex-wrap:wrap;margin-bottom:var(--space-sm)">
+                    <button class="control" style="width:auto;padding:8px 10px;" @click=${() => this._reindexMemory()}>Rebuild memory index</button>
+                    ${this._memoryStatus ? html`<span class="form-help">${this._memoryStatus}</span>` : ''}
+                </div>
                 <div style="display:flex;gap:var(--space-sm);flex-wrap:wrap;">
                     <button class="danger-button" @click=${this.restoreAllSettings} ?disabled=${this.isRestoring}>
                         ${this.isRestoring ? 'Restoring...' : 'Restore all settings'}
@@ -722,8 +891,8 @@ export class CustomizeView extends LitElement {
             <div class="unified-page">
                 <div class="unified-wrap">
                     <div class="page-title">Settings</div>
-                    ${this.renderAudioSection()} ${this.renderLanguageSection()} ${this.renderAppearanceSection()} ${this.renderKeyboardSection()}
-                    ${this.renderPrivacySection()}
+                    ${this.renderAudioSection()} ${this.renderLanguageSection()} ${this.renderAppearanceSection()} ${this.renderWindowSection()}
+                    ${this.renderKeyboardSection()} ${this.renderActivitySection()} ${this.renderPrivacySection()}
                 </div>
             </div>
         `;

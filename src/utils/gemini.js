@@ -1115,6 +1115,47 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
         return getFastAi().handlePushToTalk(base64Pcm);
     });
 
+    const requireFast = () => (currentProviderMode === 'fast' ? null : { success: false, error: 'Available in Fast mode' });
+    const cleanImages = images => (Array.isArray(images) ? images.filter(i => typeof i === 'string' && i.length < 15 * 1024 * 1024).slice(0, 6) : []);
+
+    ipcMain.handle('fast-ask', async (event, payload) => {
+        const blocked = requireFast();
+        if (blocked) return blocked;
+        const text = typeof payload?.text === 'string' ? payload.text.slice(0, 20000) : '';
+        const images = cleanImages(payload?.images);
+        if (!text.trim() && images.length === 0) return { success: false, error: 'Empty message' };
+        return getFastAi().ask(text, { useTranscript: payload?.useTranscript !== false, images });
+    });
+
+    ipcMain.handle('fast-action', async (event, payload) => {
+        const blocked = requireFast();
+        if (blocked) return blocked;
+        const kind = typeof payload?.kind === 'string' ? payload.kind : '';
+        const instruction = typeof payload?.instruction === 'string' ? payload.instruction.slice(0, 4000) : '';
+        return getFastAi().runAction(kind, instruction);
+    });
+
+    ipcMain.handle('fast-answer-request', async (event, id) => {
+        const blocked = requireFast();
+        if (blocked) return blocked;
+        return getFastAi().answerRequestNow(String(id));
+    });
+
+    ipcMain.handle('fast-followup', async (event, payload) => {
+        const blocked = requireFast();
+        if (blocked) return blocked;
+        const text = typeof payload?.text === 'string' ? payload.text.trim().slice(0, 2000) : '';
+        return getFastAi().followUp(String(payload?.parentId), text);
+    });
+
+    ipcMain.handle('fast-pause', async (event, value) => {
+        const blocked = requireFast();
+        if (blocked) return blocked;
+        return getFastAi().setPaused(value === true);
+    });
+
+    ipcMain.handle('fast-get-requests', async () => ({ success: true, data: currentProviderMode === 'fast' ? getFastAi().getRequests() : [] }));
+
     ipcMain.handle('fast-update-settings', async () => {
         getFastAi().updateLiveSettings();
         return { success: true };
@@ -1285,7 +1326,7 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
         }
 
         if (currentProviderMode === 'fast') {
-            return getFastAi().sendFastText(text.trim().slice(0, 20000));
+            return getFastAi().ask(text.trim().slice(0, 20000), { useTranscript: true });
         }
 
         if (currentProviderMode === 'cloud') {

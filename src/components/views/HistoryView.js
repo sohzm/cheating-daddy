@@ -305,6 +305,136 @@ export class HistoryView extends LitElement {
                 font-size: var(--font-size-xs);
                 color: var(--text-muted);
             }
+
+            .ask-wrap .control {
+                width: 100%;
+                max-width: none;
+            }
+
+            .toolbar {
+                display: flex;
+                gap: 6px;
+                align-items: center;
+                flex-wrap: wrap;
+            }
+
+            .toolbar select.control {
+                width: auto;
+                padding-right: 24px;
+            }
+
+            .group-label {
+                font-size: 10px;
+                text-transform: uppercase;
+                letter-spacing: 0.6px;
+                color: var(--text-muted);
+                padding: 8px var(--space-md) 4px;
+                background: var(--bg-surface);
+                position: sticky;
+                top: 0;
+            }
+
+            .session-preview {
+                color: var(--text-muted);
+                font-size: var(--font-size-xs);
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                max-width: 420px;
+            }
+
+            .session-right {
+                display: flex;
+                gap: 4px;
+                align-items: center;
+            }
+
+            .tag {
+                font-size: 10px;
+                color: var(--text-secondary);
+                border: 1px solid var(--border);
+                border-radius: 999px;
+                padding: 1px 7px;
+            }
+
+            .flag {
+                font-size: 12px;
+                opacity: 0.85;
+            }
+
+            .icon-btn {
+                border: 1px solid var(--border);
+                background: transparent;
+                color: var(--text-muted);
+                border-radius: var(--radius-sm);
+                padding: 3px 8px;
+                cursor: pointer;
+                font-size: var(--font-size-xs);
+            }
+
+            .icon-btn.on {
+                color: var(--text-primary);
+                border-color: var(--accent);
+            }
+
+            .title-input {
+                flex: 1;
+                min-width: 160px;
+                background: transparent;
+                border: 1px solid transparent;
+                color: var(--text-primary);
+                font-size: var(--font-size-md, 15px);
+                font-weight: 600;
+                padding: 3px 6px;
+                border-radius: var(--radius-sm);
+            }
+
+            .title-input:hover,
+            .title-input:focus {
+                border-color: var(--border);
+                outline: none;
+            }
+
+            .meta-row {
+                display: flex;
+                gap: 6px;
+                align-items: center;
+                flex-wrap: wrap;
+            }
+
+            .meta-row .control {
+                max-width: 260px;
+            }
+
+            .notes-editor {
+                width: 100%;
+                min-height: 320px;
+                font-family: ui-monospace, monospace;
+                font-size: var(--font-size-xs);
+                line-height: 1.5;
+                resize: vertical;
+            }
+
+            .preview-box {
+                border: 1px dashed var(--accent);
+                border-radius: var(--radius-sm);
+                padding: 6px;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .speaker-row {
+                display: flex;
+                gap: 6px;
+                align-items: center;
+                font-size: var(--font-size-xs);
+                color: var(--text-muted);
+            }
+
+            .speaker-row .control {
+                max-width: 160px;
+            }
         `,
     ];
 
@@ -315,10 +445,16 @@ export class HistoryView extends LitElement {
         loading: { type: Boolean },
         activeTab: { type: String },
         searchQuery: { type: String },
+        _filter: { state: true },
+        _sort: { state: true },
         _notesBusy: { state: true },
         _actionMessage: { state: true },
         _askBusy: { state: true },
         _askAnswer: { state: true },
+        _sessionAnswer: { state: true },
+        _editing: { state: true },
+        _draft: { state: true },
+        _preview: { state: true },
     };
 
     constructor() {
@@ -327,13 +463,23 @@ export class HistoryView extends LitElement {
         this._actionMessage = '';
         this._askBusy = false;
         this._askAnswer = '';
+        this._sessionAnswer = '';
+        this._editing = false;
+        this._draft = '';
+        this._preview = null;
+        this._filter = 'active';
+        this._sort = 'newest';
         this.sessions = [];
         this.selectedSession = null;
         this.selectedSessionId = null;
         this.loading = true;
-        this.activeTab = 'conversation';
+        this.activeTab = 'notes';
         this.searchQuery = '';
         this.loadSessions();
+    }
+
+    get api() {
+        return window.cheatingDaddy.api;
     }
 
     async loadSessions() {
@@ -356,8 +502,10 @@ export class HistoryView extends LitElement {
                 this.selectedSession = session;
                 this.selectedSessionId = sessionId;
                 this._actionMessage = '';
+                this._editing = false;
+                this._preview = null;
+                this._sessionAnswer = '';
                 this.activeTab = session.notes?.markdown ? 'notes' : session.transcript?.length ? 'transcript' : 'conversation';
-                this.requestUpdate();
             }
         } catch (error) {
             console.error('Error loading session:', error);
@@ -367,83 +515,192 @@ export class HistoryView extends LitElement {
     closeSession() {
         this.selectedSession = null;
         this.selectedSessionId = null;
-        this.activeTab = 'conversation';
-    }
-
-    handleSearchInput(e) {
-        this.searchQuery = e.target.value;
+        this._editing = false;
+        this._preview = null;
+        this.loadSessions();
     }
 
     // LLM output is rendered as HTML in a nodeIntegration window, so strip anything executable
     renderSafeMarkdown(markdown) {
         const raw = window.marked ? window.marked.parse(markdown || '') : (markdown || '').replace(/</g, '&lt;');
         const doc = new DOMParser().parseFromString(raw, 'text/html');
-        doc.querySelectorAll('script,iframe,object,embed,style,link,meta,form').forEach(el => el.remove());
+        doc.querySelectorAll('script,iframe,object,embed,style,link,meta,form,base').forEach(el => el.remove());
         doc.querySelectorAll('*').forEach(el => {
             for (const attr of [...el.attributes]) {
                 const value = attr.value.trim().toLowerCase();
-                if (attr.name.startsWith('on') || ((attr.name === 'href' || attr.name === 'src') && value.startsWith('javascript:'))) {
+                if (attr.name.startsWith('on') || ((attr.name === 'href' || attr.name === 'src') && /^(javascript|vbscript|data):/.test(value))) {
                     el.removeAttribute(attr.name);
                 }
             }
         });
+        // Links open in the system browser (handled by the click listener below)
+        doc.querySelectorAll('a[href]').forEach(a => a.setAttribute('data-external', '1'));
         return doc.body.innerHTML;
+    }
+
+    firstUpdated() {
+        this.shadowRoot.addEventListener('click', e => {
+            const link = e.target.closest?.('a[data-external]');
+            if (!link) return;
+            e.preventDefault();
+            const href = link.getAttribute('href') || '';
+            if (/^https?:/.test(href)) require('electron').ipcRenderer.invoke('open-external', href);
+        });
     }
 
     updated(changed) {
         super.updated?.(changed);
-        const notesEl = this.shadowRoot.querySelector('#notesBody');
-        if (notesEl) notesEl.innerHTML = this.renderSafeMarkdown(this.selectedSession?.notes?.markdown || '');
-        const askEl = this.shadowRoot.querySelector('#askBody');
-        if (askEl) askEl.innerHTML = this.renderSafeMarkdown(this._askAnswer);
+        const fill = (selector, markdown) => {
+            const el = this.shadowRoot.querySelector(selector);
+            if (el) el.innerHTML = this.renderSafeMarkdown(markdown || '');
+        };
+        fill('#notesBody', this.selectedSession?.notes?.markdown);
+        fill('#askBody', this._askAnswer);
+        fill('#sessionAskBody', this._sessionAnswer);
+        fill('#previewBody', this._preview?.markdown);
     }
 
-    async generateNotes() {
-        if (!this.selectedSessionId || this._notesBusy) return;
-        this._notesBusy = true;
-        this._actionMessage = 'Writing notes...';
-        const result = await cheatingDaddy.storage.generateNotes(this.selectedSessionId);
-        this._notesBusy = false;
-        if (result.success) {
-            this.selectedSession = await cheatingDaddy.storage.getSession(this.selectedSessionId);
-            this.activeTab = 'notes';
-            this._actionMessage = '';
-        } else {
-            this._actionMessage = 'Notes failed: ' + result.error;
+    flash(message) {
+        this._actionMessage = message;
+        clearTimeout(this._flashTimer);
+        this._flashTimer = setTimeout(() => (this._actionMessage = ''), 6000);
+    }
+
+    async updateFields(fields) {
+        const result = await this.api.invoke('notes:update', this.selectedSessionId, fields);
+        if (result.success) this.selectedSession = result.data;
+        else this.flash('Save failed: ' + result.error);
+    }
+
+    async toggleFlag(sessionId, flag, event) {
+        event?.stopPropagation();
+        const meta = this.sessions.find(s => s.sessionId === sessionId);
+        const current = sessionId === this.selectedSessionId ? this.selectedSession?.[flag] : meta?.[flag];
+        const result = await this.api.invoke('notes:update', sessionId, { [flag]: !current });
+        if (!result.success) return this.flash(result.error);
+        if (sessionId === this.selectedSessionId) this.selectedSession = result.data;
+        if (meta) {
+            meta[flag] = !current;
+            this.sessions = [...this.sessions];
         }
     }
 
-    async exportSession() {
-        if (!this.selectedSessionId) return;
-        const result = await cheatingDaddy.storage.exportSession(this.selectedSessionId);
-        if (result.success) this._actionMessage = 'Saved to ' + result.path;
-        else if (!result.canceled) this._actionMessage = 'Export failed: ' + result.error;
+    // ── Notes actions ──
+
+    async generateNotes(withPreview) {
+        if (!this.selectedSessionId || this._notesBusy) return;
+        const focus = this.shadowRoot.querySelector('#focusInput')?.value.trim() || '';
+        this._notesBusy = true;
+        this.flash('Writing notes...');
+        if (withPreview) {
+            const result = await this.api.invoke('notes:preview', this.selectedSessionId, focus);
+            this._notesBusy = false;
+            if (!result.success) return this.flash('Notes failed: ' + result.error);
+            this._preview = { markdown: result.data.markdown, title: result.data.title, label: 'Regenerated notes' };
+            this.activeTab = 'notes';
+            this._actionMessage = '';
+            return;
+        }
+        const result = await this.api.invoke('notes:generate', this.selectedSessionId, focus);
+        this._notesBusy = false;
+        if (!result.success) return this.flash('Notes failed: ' + result.error);
+        this.selectedSession = await cheatingDaddy.storage.getSession(this.selectedSessionId);
+        this.activeTab = 'notes';
+        this._actionMessage = '';
     }
 
-    async askHistory(e) {
+    async improveNotes() {
+        const instruction = this.shadowRoot.querySelector('#focusInput')?.value.trim() || 'Make it clearer and more concise';
+        this._notesBusy = true;
+        this.flash('Improving...');
+        const result = await this.api.invoke('notes:improve', this.selectedSessionId, instruction);
+        this._notesBusy = false;
+        if (!result.success) return this.flash('Improve failed: ' + result.error);
+        this._preview = { markdown: result.data, label: `Improved: ${instruction}` };
+        this._actionMessage = '';
+    }
+
+    async acceptPreview() {
+        const fields = { notesMarkdown: this._preview.markdown };
+        if (this._preview.title && !this.selectedSession.titleEdited) fields.title = this._preview.title;
+        await this.updateFields(fields);
+        this._preview = null;
+    }
+
+    startEdit() {
+        this._draft = this.selectedSession.notes?.markdown || '';
+        this._editing = true;
+        this.activeTab = 'notes';
+    }
+
+    async saveEdit() {
+        await this.updateFields({ notesMarkdown: this._draft });
+        this._editing = false;
+        this.flash('Saved');
+    }
+
+    async exportAs(format) {
+        if (!format) return;
+        const result = await this.api.invoke('notes:export', this.selectedSessionId, format);
+        if (result.success && result.path) this.flash('Saved to ' + result.path);
+        else if (result.success) this.flash('Opened in your email app');
+        else if (!result.canceled) this.flash('Export failed: ' + result.error);
+    }
+
+    async copyNotes() {
+        const result = await this.api.invoke('notes:markdown', this.selectedSessionId);
+        if (!result.success) return this.flash(result.error);
+        await navigator.clipboard.writeText(this.selectedSession.notes?.markdown || result.data);
+        this.flash('Copied');
+    }
+
+    async popOut() {
+        const result = await this.api.invoke('notes:detach', this.selectedSessionId);
+        if (!result.success) this.flash(result.error);
+    }
+
+    async deleteSelected() {
+        if (!confirm('Delete this session permanently? This cannot be undone.')) return;
+        await cheatingDaddy.storage.deleteSession(this.selectedSessionId);
+        this.closeSession();
+    }
+
+    async newNote() {
+        const result = await this.api.invoke('notes:create', { title: 'Untitled note', markdown: '' });
+        if (!result.success) return;
+        await this.loadSessions();
+        await this.openSession(result.data.sessionId);
+        this.startEdit();
+    }
+
+    async importNotes() {
+        const result = await this.api.invoke('notes:import');
+        if (result.success && result.data) {
+            this._askAnswer = '';
+            await this.loadSessions();
+        }
+    }
+
+    async askHistory(e, sessionScoped = false) {
         if (e.key !== 'Enter' || this._askBusy) return;
         const question = e.target.value.trim();
         if (!question) return;
         this._askBusy = true;
-        this._askAnswer = '_Searching your sessions..._';
-        const result = await cheatingDaddy.storage.askHistory(question);
+        const key = sessionScoped ? '_sessionAnswer' : '_askAnswer';
+        this[key] = '_Searching your sessions..._';
+        const result = await this.api.invoke('history:ask', question, sessionScoped ? this.selectedSessionId : null);
         this._askBusy = false;
-        this._askAnswer = result.success ? result.data : `**Error:** ${result.error}`;
+        this[key] = result.success ? result.data : `**Error:** ${result.error}`;
     }
 
+    // ── Formatting ──
+
     formatDate(timestamp) {
-        const date = new Date(timestamp);
-        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     }
 
     formatTime(timestamp) {
-        const date = new Date(timestamp);
-        return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    }
-
-    formatTimestamp(timestamp) {
-        const date = new Date(timestamp);
-        return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        return new Date(timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
     }
 
     getProfileNames() {
@@ -455,75 +712,179 @@ export class HistoryView extends LitElement {
             negotiation: 'Negotiation',
             coding: 'Coding Interview',
             exam: 'Exam Assistant',
+            jobsearch: 'Job Search',
+            salary: 'Salary Talk',
+            recruiting: 'Recruiting',
+            teammeet: 'Team Meeting',
+            lecture: 'Lecture',
+            seminar: 'Seminar',
+            callcenter: 'Call Center',
         };
     }
 
     _getProfileLabel(session) {
-        if (session.profile) {
-            const names = this.getProfileNames();
-            return names[session.profile] || session.profile;
-        }
+        if (session.title) return session.title;
+        if (session.kind === 'manual') return 'Note';
+        if (session.profile) return this.getProfileNames()[session.profile] || session.profile;
         return 'Session';
     }
 
-    getSessionPreview(session) {
-        const parts = [];
-        if (session.messageCount > 0) parts.push(`${session.messageCount} messages`);
-        if (session.screenAnalysisCount > 0) parts.push(`${session.screenAnalysisCount} screen`);
-        if (session.profile) {
-            const profileNames = this.getProfileNames();
-            parts.push(profileNames[session.profile] || session.profile);
-        }
-        return parts.length > 0 ? parts.join(' · ') : 'Empty session';
+    speaker(session, who) {
+        const names = session.speakerNames || {};
+        return who === 'you' ? names.you || 'You' : names.them || 'Them';
     }
 
     getFilteredSessions() {
-        if (!this.searchQuery.trim()) return this.sessions;
-        const q = this.searchQuery.toLowerCase();
-        return this.sessions.filter(session => {
-            const preview = this.getSessionPreview(session).toLowerCase();
-            const date = this.formatDate(session.createdAt).toLowerCase();
-            return preview.includes(q) || date.includes(q);
+        let list = this.sessions.filter(s => {
+            if (this._filter === 'archived') return s.archived;
+            if (s.archived) return false;
+            if (this._filter === 'favorites') return s.favorite;
+            if (this._filter === 'pinned') return s.pinned;
+            if (this._filter === 'notes') return s.hasNotes;
+            if (this._filter === 'manual') return s.kind === 'manual';
+            return true;
         });
+        const q = this.searchQuery.trim().toLowerCase();
+        if (q) {
+            list = list.filter(s =>
+                [this._getProfileLabel(s), s.preview, (s.tags || []).join(' '), s.profile, this.formatDate(s.createdAt)]
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(q)
+            );
+        }
+        const sorters = {
+            newest: (a, b) => b.createdAt - a.createdAt,
+            oldest: (a, b) => a.createdAt - b.createdAt,
+            updated: (a, b) => (b.lastUpdated || 0) - (a.lastUpdated || 0),
+            title: (a, b) => this._getProfileLabel(a).localeCompare(this._getProfileLabel(b)),
+        };
+        return list.sort(sorters[this._sort] || sorters.newest);
+    }
+
+    groupSessions(list) {
+        const groups = [];
+        const add = (label, session) => {
+            let group = groups.find(g => g.label === label);
+            if (!group) groups.push((group = { label, items: [] }));
+            group.items.push(session);
+        };
+        const startOfToday = new Date().setHours(0, 0, 0, 0);
+        for (const s of list) {
+            if (s.pinned && this._filter !== 'pinned') {
+                add('Pinned', s);
+                continue;
+            }
+            if (this._sort === 'title') {
+                add('All', s);
+                continue;
+            }
+            const t = s.createdAt;
+            if (t >= startOfToday) add('Today', s);
+            else if (t >= startOfToday - 86400000) add('Yesterday', s);
+            else if (t >= startOfToday - 6 * 86400000) add('This week', s);
+            else add(new Date(t).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }), s);
+        }
+        return groups.sort((a, b) => (a.label === 'Pinned' ? -1 : b.label === 'Pinned' ? 1 : 0));
     }
 
     collectConversation(session) {
         const messages = [];
-        const history = session.conversationHistory || [];
-        history.forEach(turn => {
+        (session.conversationHistory || []).forEach(turn => {
             if (turn.transcription) messages.push({ type: 'user', content: turn.transcription, timestamp: turn.timestamp });
             if (turn.ai_response) messages.push({ type: 'ai', content: turn.ai_response, timestamp: turn.timestamp });
         });
         return messages;
     }
 
-    renderTabContent() {
-        if (!this.selectedSession) return html`<div class="empty">Select a session.</div>`;
+    // ── Rendering ──
 
-        if (this.activeTab === 'notes') {
-            if (!this.selectedSession.notes?.markdown) {
-                return html`<div class="empty">No notes yet. Press "Generate notes" to write a summary, action items and a follow-up email.</div>`;
+    renderNotesTab() {
+        const s = this.selectedSession;
+        if (this._editing) {
+            return html`
+                <textarea class="control notes-editor" .value=${this._draft} @input=${e => (this._draft = e.target.value)}></textarea>
+                <div class="detail-actions">
+                    <button class="action-btn" @click=${() => this.saveEdit()}>Save</button>
+                    <button class="action-btn" @click=${() => (this._editing = false)}>Cancel</button>
+                </div>
+            `;
+        }
+        return html`
+            ${
+                this._preview
+                    ? html`<div class="preview-box">
+                          <span class="action-message">${this._preview.label} — preview</span>
+                          <div class="notes-body" id="previewBody"></div>
+                          <div class="detail-actions">
+                              <button class="action-btn" @click=${() => this.acceptPreview()}>Replace current notes</button>
+                              <button class="action-btn" @click=${() => (this._preview = null)}>Discard</button>
+                          </div>
+                      </div>`
+                    : ''
             }
-            return html`<div class="notes-body" id="notesBody"></div>`;
+            ${s.notepad ? html`<div class="context-row"><span class="context-key">My notes</span><span class="context-value">${s.notepad}</span></div>` : ''}
+            ${
+                s.notes?.markdown
+                    ? html`<div class="notes-body" id="notesBody"></div>`
+                    : html`<div class="empty">No notes yet. Press "Generate notes" for a summary, action items and a follow-up email.</div>`
+            }
+        `;
+    }
+
+    renderTabContent() {
+        const s = this.selectedSession;
+        if (!s) return html`<div class="empty">Select a session.</div>`;
+
+        if (this.activeTab === 'notes') return this.renderNotesTab();
+
+        if (this.activeTab === 'ask') {
+            return html`
+                <input
+                    class="control"
+                    type="text"
+                    placeholder="Ask about this session, e.g. what did they say about the team size?  (Enter)"
+                    ?disabled=${this._askBusy}
+                    @keydown=${e => this.askHistory(e, true)}
+                />
+                ${this._sessionAnswer ? html`<div class="ask-answer" id="sessionAskBody"></div>` : ''}
+            `;
         }
 
         if (this.activeTab === 'transcript') {
-            const transcript = this.selectedSession.transcript || [];
+            const transcript = s.transcript || [];
             if (!transcript.length) return html`<div class="empty">No transcript for this session.</div>`;
-            return transcript.map(
-                entry => html`
-                    <div class="message-row ${entry.speaker === 'you' ? 'ai' : 'user'}">
-                        <div class="message">
-                            <div class="message-body"><strong>${entry.speaker === 'you' ? 'You' : 'Them'}:</strong> ${entry.text}</div>
-                            <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
+            return html`
+                <div class="speaker-row">
+                    Speaker names:
+                    <input
+                        class="control"
+                        placeholder="Them"
+                        .value=${s.speakerNames?.them || ''}
+                        @change=${e => this.updateFields({ speakerNames: { ...(s.speakerNames || {}), them: e.target.value } })}
+                    />
+                    <input
+                        class="control"
+                        placeholder="You"
+                        .value=${s.speakerNames?.you || ''}
+                        @change=${e => this.updateFields({ speakerNames: { ...(s.speakerNames || {}), you: e.target.value } })}
+                    />
+                </div>
+                ${transcript.map(
+                    entry => html`
+                        <div class="message-row ${entry.speaker === 'you' ? 'ai' : 'user'}">
+                            <div class="message">
+                                <div class="message-body"><strong>${this.speaker(s, entry.speaker)}:</strong> ${entry.text}</div>
+                                <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
+                            </div>
                         </div>
-                    </div>
-                `
-            );
+                    `
+                )}
+            `;
         }
 
         if (this.activeTab === 'conversation') {
-            const messages = this.collectConversation(this.selectedSession);
+            const messages = this.collectConversation(s);
             if (!messages.length) return html`<div class="empty">No conversation data.</div>`;
             return messages.map(
                 msg => html`
@@ -538,7 +899,7 @@ export class HistoryView extends LitElement {
         }
 
         if (this.activeTab === 'screen') {
-            const screen = this.selectedSession.screenAnalysisHistory || [];
+            const screen = s.screenAnalysisHistory || [];
             if (!screen.length) return html`<div class="empty">No screen analysis data.</div>`;
             return screen.map(
                 entry => html`
@@ -552,100 +913,123 @@ export class HistoryView extends LitElement {
             );
         }
 
-        const profile = this.selectedSession.profile;
-        const prompt = this.selectedSession.customPrompt;
-        if (!profile && !prompt) return html`<div class="empty">No context saved for this session.</div>`;
-
+        if (!s.profile && !s.customPrompt) return html`<div class="empty">No context saved for this session.</div>`;
         return html`
             ${
-                profile
-                    ? html`
-                          <div class="context-row">
-                              <span class="context-key">Profile</span>
-                              <span class="context-value">${this.getProfileNames()[profile] || profile}</span>
-                          </div>
-                      `
+                s.profile
+                    ? html`<div class="context-row">
+                          <span class="context-key">Mode</span><span class="context-value">${this.getProfileNames()[s.profile] || s.profile}</span>
+                      </div>`
                     : ''
             }
             ${
-                prompt
-                    ? html`
-                          <div class="context-row">
-                              <span class="context-key">Prompt</span>
-                              <span class="context-value">${prompt}</span>
-                          </div>
-                      `
+                s.customPrompt
+                    ? html`<div class="context-row"><span class="context-key">Prompt</span><span class="context-value">${s.customPrompt}</span></div>`
                     : ''
             }
         `;
     }
 
     renderListView() {
-        const filteredSessions = this.getFilteredSessions();
+        const groups = this.groupSessions(this.getFilteredSessions());
         return html`
-            <div class="page-title">History</div>
+            <div class="page-title">Notes & History</div>
 
             <div class="ask-wrap">
                 <input
                     class="control"
                     type="text"
-                    placeholder="Ask your past sessions, e.g. what salary did I mention last time?  (Enter)"
+                    placeholder="Ask all your sessions, e.g. what salary did I mention last time?  (Enter)"
                     ?disabled=${this._askBusy}
                     @keydown=${e => this.askHistory(e)}
                 />
                 ${this._askAnswer ? html`<div class="ask-answer" id="askBody"></div>` : ''}
             </div>
 
-            <div class="search-wrap">
-                <svg
-                    class="search-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                >
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-                <input class="control" type="text" placeholder="Search sessions..." .value=${this.searchQuery} @input=${this.handleSearchInput} />
+            <div class="toolbar">
+                <div class="search-wrap">
+                    <svg
+                        class="search-icon"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    >
+                        <circle cx="11" cy="11" r="8" />
+                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                    <input
+                        class="control"
+                        type="text"
+                        placeholder="Search title, tags, text..."
+                        .value=${this.searchQuery}
+                        @input=${e => (this.searchQuery = e.target.value)}
+                    />
+                </div>
+                <select class="control" .value=${this._filter} @change=${e => (this._filter = e.target.value)}>
+                    <option value="active">All</option>
+                    <option value="favorites">Favorites</option>
+                    <option value="pinned">Pinned</option>
+                    <option value="notes">With notes</option>
+                    <option value="manual">My notes</option>
+                    <option value="archived">Archived</option>
+                </select>
+                <select class="control" .value=${this._sort} @change=${e => (this._sort = e.target.value)}>
+                    <option value="newest">Newest</option>
+                    <option value="oldest">Oldest</option>
+                    <option value="updated">Recently edited</option>
+                    <option value="title">Title</option>
+                </select>
+                <button class="action-btn" @click=${() => this.newNote()}>New note</button>
+                <button class="action-btn" @click=${() => this.importNotes()}>Import .md</button>
             </div>
 
             <section class="list-shell">
                 <div class="sessions-list">
                     ${this.loading ? html`<div class="empty" style="margin:var(--space-md);">Loading sessions...</div>` : ''}
-                    ${!this.loading && filteredSessions.length === 0 ? html`<div class="empty" style="margin:var(--space-md);">No matching sessions.</div>` : ''}
-                    ${
-                        !this.loading
-                            ? filteredSessions.map(
-                                  session => html`
-                                      <button class="session-card" @click=${() => this.openSession(session.sessionId)}>
-                                          <div class="session-left">
-                                              <span class="session-profile">${this._getProfileLabel(session)}</span>
-                                              <span class="session-date"
-                                                  >${this.formatDate(session.createdAt)} · ${this.formatTime(session.createdAt)}</span
-                                              >
-                                          </div>
-                                          ${session.messageCount > 0 ? html`<span class="session-badge">${session.messageCount}</span>` : ''}
-                                      </button>
-                                  `
-                              )
-                            : ''
-                    }
+                    ${!this.loading && !groups.length ? html`<div class="empty" style="margin:var(--space-md);">No matching sessions.</div>` : ''}
+                    ${groups.map(
+                        group => html`
+                            <div class="group-label">${group.label}</div>
+                            ${group.items.map(
+                                session => html`
+                                    <button class="session-card" @click=${() => this.openSession(session.sessionId)}>
+                                        <div class="session-left">
+                                            <span class="session-profile">${this._getProfileLabel(session)}</span>
+                                            ${session.preview ? html`<span class="session-preview">${session.preview}</span>` : ''}
+                                            <span class="session-date"
+                                                >${this.formatDate(session.createdAt)} · ${this.formatTime(session.createdAt)}</span
+                                            >
+                                        </div>
+                                        <div class="session-right">
+                                            ${(session.tags || []).slice(0, 3).map(t => html`<span class="tag">${t}</span>`)}
+                                            ${session.hasNotes ? html`<span class="session-badge">notes</span>` : ''}
+                                            <span class="flag" title="Favorite" @click=${e => this.toggleFlag(session.sessionId, 'favorite', e)}
+                                                >${session.favorite ? '★' : '☆'}</span
+                                            >
+                                        </div>
+                                    </button>
+                                `
+                            )}
+                        `
+                    )}
                 </div>
             </section>
         `;
     }
 
     renderDetailView() {
-        const conversationCount = this.collectConversation(this.selectedSession).length;
-        const screenCount = this.selectedSession?.screenAnalysisHistory?.length || 0;
+        const s = this.selectedSession;
+        const conversationCount = this.collectConversation(s).length;
+        const screenCount = s.screenAnalysisHistory?.length || 0;
+        const tab = (id, label) =>
+            html`<button class="tab-btn ${this.activeTab === id ? 'active' : ''}" @click=${() => (this.activeTab = id)}>${label}</button>`;
 
         return html`
-            <div class="page-title">Session Detail</div>
             <div class="detail-top">
-                <button class="back-btn" @click=${this.closeSession}>
+                <button class="back-btn" @click=${this.closeSession} title="Back">
                     <svg
                         width="20"
                         height="20"
@@ -659,59 +1043,58 @@ export class HistoryView extends LitElement {
                         <polyline points="15 18 9 12 15 6" />
                     </svg>
                 </button>
-                <span class="detail-info"
-                    >${this._getProfileLabel(this.selectedSession)} · ${this.formatDate(this.selectedSession.createdAt)} ·
-                    ${this.formatTime(this.selectedSession.createdAt)}</span
-                >
+                <input
+                    class="title-input"
+                    .value=${s.title || this._getProfileLabel(s)}
+                    @change=${e => this.updateFields({ title: e.target.value })}
+                    title="Click to rename"
+                />
+                <button class="icon-btn ${s.favorite ? 'on' : ''}" @click=${() => this.toggleFlag(this.selectedSessionId, 'favorite')}>
+                    ${s.favorite ? '★' : '☆'} Favorite
+                </button>
+                <button class="icon-btn ${s.pinned ? 'on' : ''}" @click=${() => this.toggleFlag(this.selectedSessionId, 'pinned')}>Pin</button>
+                <button class="icon-btn ${s.archived ? 'on' : ''}" @click=${() => this.toggleFlag(this.selectedSessionId, 'archived')}>
+                    ${s.archived ? 'Unarchive' : 'Archive'}
+                </button>
+            </div>
+            <div class="meta-row">
+                <span class="detail-info">${this.formatDate(s.createdAt)} · ${this.formatTime(s.createdAt)}</span>
+                <input
+                    class="control"
+                    placeholder="Tags, comma separated"
+                    .value=${(s.tags || []).join(', ')}
+                    @change=${e => this.updateFields({ tags: e.target.value.split(',') })}
+                />
             </div>
             <div class="detail-actions">
-                <button class="action-btn" ?disabled=${this._notesBusy} @click=${() => this.generateNotes()}>
-                    ${this._notesBusy ? 'Writing...' : this.selectedSession.notes?.markdown ? 'Regenerate notes' : 'Generate notes'}
-                </button>
-                <button class="action-btn" @click=${() => this.exportSession()}>Export .md</button>
+                ${
+                    s.kind !== 'manual'
+                        ? html`<button class="action-btn" ?disabled=${this._notesBusy} @click=${() => this.generateNotes(!!s.notes?.markdown)}>
+                              ${this._notesBusy ? 'Working...' : s.notes?.markdown ? 'Regenerate' : 'Generate notes'}
+                          </button>`
+                        : ''
+                }
+                ${s.notes?.markdown ? html`<button class="action-btn" ?disabled=${this._notesBusy} @click=${() => this.improveNotes()}>Improve with AI</button>` : ''}
+                <input class="control" id="focusInput" style="max-width:220px" placeholder="Focus / instruction (optional)" />
+                <button class="action-btn" @click=${() => this.startEdit()}>Edit</button>
+                <button class="action-btn" @click=${() => this.copyNotes()}>Copy</button>
+                <select class="control" style="width:auto" @change=${e => (this.exportAs(e.target.value), (e.target.value = ''))}>
+                    <option value="">Export...</option>
+                    <option value="md">Markdown</option>
+                    <option value="pdf">PDF</option>
+                    <option value="txt">Text</option>
+                    <option value="json">JSON</option>
+                    <option value="email">Email draft</option>
+                </select>
+                <button class="action-btn" @click=${() => this.popOut()}>Pop out</button>
+                <button class="action-btn" @click=${() => this.deleteSelected()}>Delete</button>
                 ${this._actionMessage ? html`<span class="action-message">${this._actionMessage}</span>` : ''}
             </div>
             <div class="tab-row">
-                <button
-                    class="tab-btn ${this.activeTab === 'notes' ? 'active' : ''}"
-                    @click=${() => {
-                        this.activeTab = 'notes';
-                    }}
-                >
-                    Notes
-                </button>
-                <button
-                    class="tab-btn ${this.activeTab === 'transcript' ? 'active' : ''}"
-                    @click=${() => {
-                        this.activeTab = 'transcript';
-                    }}
-                >
-                    Transcript (${this.selectedSession.transcript?.length || 0})
-                </button>
-                <button
-                    class="tab-btn ${this.activeTab === 'conversation' ? 'active' : ''}"
-                    @click=${() => {
-                        this.activeTab = 'conversation';
-                    }}
-                >
-                    Conversation (${conversationCount})
-                </button>
-                <button
-                    class="tab-btn ${this.activeTab === 'screen' ? 'active' : ''}"
-                    @click=${() => {
-                        this.activeTab = 'screen';
-                    }}
-                >
-                    Screen (${screenCount})
-                </button>
-                <button
-                    class="tab-btn ${this.activeTab === 'context' ? 'active' : ''}"
-                    @click=${() => {
-                        this.activeTab = 'context';
-                    }}
-                >
-                    Context
-                </button>
+                ${tab('notes', 'Notes')} ${tab('ask', 'Ask')}
+                ${s.kind !== 'manual' ? tab('transcript', `Transcript (${s.transcript?.length || 0})`) : ''}
+                ${conversationCount ? tab('conversation', `Answers (${conversationCount})`) : ''}
+                ${screenCount ? tab('screen', `Screen (${screenCount})`) : ''} ${s.kind !== 'manual' ? tab('context', 'Context') : ''}
             </div>
             <section class="details-scroll">${this.renderTabContent()}</section>
         `;

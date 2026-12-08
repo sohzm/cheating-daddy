@@ -1127,7 +1127,7 @@ export class MainView extends LitElement {
         this._prefs = { ...this._prefs, [key]: value };
         await cheatingDaddy.storage.updatePreference(key, value);
         await cheatingDaddy.refreshPreferencesCache?.();
-        if (['autoAnswerMode', 'responsePace'].includes(key) && window.require) {
+        if (['autoAnswerMode', 'responsePace', 'suggestFollowups', 'sttLanguageMode'].includes(key) && window.require) {
             window.require('electron').ipcRenderer.invoke('fast-update-settings');
         }
         if (key === 'hideFromTaskbar' && window.require) {
@@ -1160,10 +1160,22 @@ export class MainView extends LitElement {
         }
     }
 
+    _renderPrefSelect(key, label, fallback, options) {
+        const current = String(this._pref(key, fallback));
+        return html`
+            <div class="form-group">
+                <label class="form-label">${label}</label>
+                <select .value=${current} @change=${e => this._setPref(key, e.target.value)}>
+                    ${options.map(([v, l]) => html`<option value=${v} ?selected=${current === v}>${l}</option>`)}
+                </select>
+            </div>
+        `;
+    }
+
     _renderProviderSelect(roleKey, { sttOnly = false, visionOnly = false } = {}) {
         const current = this._pref(roleKey, 'groq');
         const options = this._catalog.filter(
-            p => (sttOnly ? p.supportsStt : true) && (visionOnly ? p.visionModel !== '' || p.id === 'custom' : true)
+            p => (sttOnly ? p.supportsStt : !p.sttOnly) && (visionOnly ? p.visionModel !== '' || p.id === 'custom' : true)
         );
         return html`
             <select .value=${current} @change=${e => this._setPref(roleKey, e.target.value)}>
@@ -1225,7 +1237,10 @@ export class MainView extends LitElement {
                                     class=${this._keyError && !this._providerKeys[id] && id !== 'custom' ? 'error' : ''}
                                     @input=${e => this._saveProviderKey(id, e.target.value.trim())}
                                 />
-                                ${p.keyUrl ? html`<div class="form-hint"><span class="link" @click=${() => this.onExternalLink(p.keyUrl)}>Get ${p.free ? 'a free ' : 'a '}key</span></div>` : ''}
+                                <div class="form-hint">
+                                    ${p.keyUrl ? html`<span class="link" @click=${() => this.onExternalLink(p.keyUrl)}>Get ${p.free ? 'a free ' : 'a '}key</span> · ` : ''}
+                                    Several keys separated by commas rotate when one hits its limit.
+                                </div>
                             </div>
                         `;
                     })}
@@ -1312,6 +1327,77 @@ export class MainView extends LitElement {
             <details class="config-section">
                 <summary class="config-summary">
                     <span class="config-summary-text">
+                        <span class="config-summary-title">Answer style</span>
+                        <span class="config-summary-description">Length, tone, vocabulary, follow-up suggestions</span>
+                    </span>
+                    ${this._renderConfigChevron()}
+                </summary>
+                <div class="config-content">
+                    ${this._renderPrefSelect('answerLength', 'Length', 'medium', [
+                        ['short', 'Short (1-2 sentences)'],
+                        ['medium', 'Medium'],
+                        ['long', 'Detailed'],
+                    ])}
+                    ${this._renderPrefSelect('answerStyle', 'Format', 'auto', [
+                        ['auto', 'Automatic'],
+                        ['natural', 'Natural spoken sentences'],
+                        ['structured', 'Structured steps / bullets'],
+                    ])}
+                    ${this._renderPrefSelect('vocabLevel', 'Vocabulary', 'default', [
+                        ['default', 'Default'],
+                        ['simple', 'Simple (B1)'],
+                        ['intermediate', 'Professional (B2)'],
+                        ['advanced', 'Advanced (C1)'],
+                    ])}
+                    ${this._renderPrefSelect('sttLanguageMode', 'Spoken language', 'session', [
+                        ['session', 'Use the session language'],
+                        ['auto', 'Detect automatically (mixed languages)'],
+                    ])}
+                    <label class="config-checkbox">
+                        <input
+                            type="checkbox"
+                            .checked=${this._pref('humanPersona', true) !== false}
+                            @change=${e => this._setPref('humanPersona', e.target.checked)}
+                        />
+                        <span class="config-checkbox-text">
+                            <span class="config-summary-title">Sound human</span>
+                            <span class="config-summary-description">No chatbot phrases, first person, contractions</span>
+                        </span>
+                    </label>
+                    <label class="config-checkbox">
+                        <input
+                            type="checkbox"
+                            .checked=${this._pref('suggestFollowups', true) !== false}
+                            @change=${e => this._setPref('suggestFollowups', e.target.checked)}
+                        />
+                        <span class="config-checkbox-text">
+                            <span class="config-summary-title">Suggest follow-up questions</span>
+                            <span class="config-summary-description">One-click follow-ups under each answer</span>
+                        </span>
+                    </label>
+                    <div class="form-group">
+                        <label class="form-label">Screenshot instruction</label>
+                        <input
+                            type="text"
+                            placeholder="Default: help me with what is on the screen"
+                            .value=${this._pref('screenshotPrompt', '')}
+                            @change=${e => this._setPref('screenshotPrompt', e.target.value.trim())}
+                        />
+                    </div>
+                    ${this._renderPrefSelect('embeddingProvider', 'Memory search', 'local', [
+                        ['local', 'Keyword search on this computer (offline)'],
+                        ['gemini', 'Gemini embeddings (free key)'],
+                        ['openai', 'OpenAI embeddings'],
+                        ['ollama', 'Ollama embeddings (local)'],
+                        ['custom', 'Custom endpoint embeddings'],
+                    ])}
+                    <div class="form-hint">Used by "Ask your past sessions" and the overlay's long-term memory.</div>
+                </div>
+            </details>
+
+            <details class="config-section">
+                <summary class="config-summary">
+                    <span class="config-summary-text">
                         <span class="config-summary-title">Behavior</span>
                         <span class="config-summary-description">Auto-answer, pacing, screen monitor, notes</span>
                     </span>
@@ -1320,10 +1406,11 @@ export class MainView extends LitElement {
                 <div class="config-content">
                     <div class="form-group">
                         <label class="form-label">Auto-answer</label>
-                        <select .value=${this._pref('autoAnswerMode', 'question')} @change=${e => this._setPref('autoAnswerMode', e.target.value)}>
-                            <option value="question" ?selected=${this._pref('autoAnswerMode', 'question') === 'question'}>
-                                When a question is detected
+                        <select .value=${this._pref('autoAnswerMode', 'smart')} @change=${e => this._setPref('autoAnswerMode', e.target.value)}>
+                            <option value="smart" ?selected=${this._pref('autoAnswerMode', 'smart') === 'smart'}>
+                                Smart (AI decides when to answer)
                             </option>
+                            <option value="question" ?selected=${this._pref('autoAnswerMode') === 'question'}>When a question is detected</option>
                             <option value="pause" ?selected=${this._pref('autoAnswerMode') === 'pause'}>After every pause</option>
                             <option value="manual" ?selected=${this._pref('autoAnswerMode') === 'manual'}>Only when I press Answer</option>
                         </select>
@@ -1331,6 +1418,9 @@ export class MainView extends LitElement {
                     <div class="form-group">
                         <label class="form-label">Pace</label>
                         <select .value=${this._pref('responsePace', 'balanced')} @change=${e => this._setPref('responsePace', e.target.value)}>
+                            <option value="instant" ?selected=${this._pref('responsePace') === 'instant'}>
+                                Instant (fastest, may answer half-questions)
+                            </option>
                             <option value="fast" ?selected=${this._pref('responsePace') === 'fast'}>Fast (answers sooner, may cut people off)</option>
                             <option value="balanced" ?selected=${this._pref('responsePace', 'balanced') === 'balanced'}>Balanced</option>
                             <option value="relaxed" ?selected=${this._pref('responsePace') === 'relaxed'}>Relaxed (waits for long pauses)</option>

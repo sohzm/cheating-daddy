@@ -107,6 +107,7 @@ export class AICustomizeView extends LitElement {
         _docs: { state: true },
         _pasteOpen: { state: true },
         _docError: { state: true },
+        _modes: { state: true },
     };
 
     constructor() {
@@ -117,6 +118,11 @@ export class AICustomizeView extends LitElement {
         this._docs = [];
         this._pasteOpen = false;
         this._docError = '';
+        this._modes = [];
+        window.cheatingDaddy?.api
+            .invoke('modes:list')
+            .then(r => (this._modes = r.success ? r.data : []))
+            .catch(() => {});
         this._loadFromStorage();
         this._loadDocs();
     }
@@ -248,7 +254,7 @@ export class AICustomizeView extends LitElement {
     }
 
     render() {
-        const profiles = [
+        const fallback = [
             { value: 'interview', label: 'Job Interview' },
             { value: 'sales', label: 'Sales Call' },
             { value: 'meeting', label: 'Business Meeting' },
@@ -257,6 +263,7 @@ export class AICustomizeView extends LitElement {
             { value: 'coding', label: 'Coding Interview' },
             { value: 'exam', label: 'Exam Assistant' },
         ];
+        const profiles = this._modes.length ? this._modes.map(m => ({ value: m.id, label: m.label })) : fallback;
 
         return html`
             <div class="unified-page">

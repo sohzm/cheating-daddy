@@ -7,6 +7,8 @@ import { AssistantView } from '../views/AssistantView.js';
 import { OnboardingView } from '../views/OnboardingView.js';
 import { AICustomizeView } from '../views/AICustomizeView.js';
 import { FeedbackView } from '../views/FeedbackView.js';
+import { ModesView } from '../views/ModesView.js';
+import { PrepView } from '../views/PrepView.js';
 
 export class CheatingDaddyApp extends LitElement {
     static styles = css`
@@ -577,6 +579,13 @@ export class CheatingDaddyApp extends LitElement {
     navigate(view) {
         this.currentView = view;
         this.requestUpdate();
+        // Labels for custom modes in the live bar
+        window.cheatingDaddy?.api
+            ?.invoke('modes:list')
+            .then(r => {
+                if (r.success) this._modeLabels = Object.fromEntries(r.data.map(m => [m.id, m.label]));
+            })
+            .catch(() => {});
     }
 
     async handleClose() {
@@ -822,6 +831,12 @@ export class CheatingDaddyApp extends LitElement {
             case 'history':
                 return html`<history-view></history-view>`;
 
+            case 'modes':
+                return html`<modes-view></modes-view>`;
+
+            case 'prep':
+                return html`<prep-view></prep-view>`;
+
             case 'assistant':
                 return html`
                     <assistant-view
@@ -876,8 +891,28 @@ export class CheatingDaddyApp extends LitElement {
                 </svg>`,
             },
             {
+                id: 'prep',
+                label: 'Prep',
+                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                        <path d="M9 3h6v4H9zM9 12l2 2l4-4" />
+                    </g>
+                </svg>`,
+            },
+            {
+                id: 'modes',
+                label: 'Modes & Skills',
+                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                        <path d="M4 6h16M4 12h10M4 18h6" />
+                        <path d="M17 15l2 2l3-3" />
+                    </g>
+                </svg>`,
+            },
+            {
                 id: 'history',
-                label: 'History',
+                label: 'Notes',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
                         <path
@@ -990,7 +1025,7 @@ export class CheatingDaddyApp extends LitElement {
                         </svg>
                     </button>
                 </div>
-                <div class="live-bar-center">${profileLabels[this.selectedProfile] || 'Session'}</div>
+                <div class="live-bar-center">${profileLabels[this.selectedProfile] || this._modeLabels?.[this.selectedProfile] || 'Session'}</div>
                 <div class="live-bar-right">
                     ${this.statusText ? html`<span class="live-bar-text">${this.statusText}</span>` : ''}
                     <span class="live-bar-text">${this.getElapsedTime()}</span>

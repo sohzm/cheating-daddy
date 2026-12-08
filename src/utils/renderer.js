@@ -760,6 +760,12 @@ function canvasToBase64(canvas, quality) {
     return canvas.toDataURL('image/jpeg', qualityToValue(quality)).split(',')[1];
 }
 
+// A full-screen frame as base64 JPEG, for attaching to a typed question
+async function grabScreenshot() {
+    if (!(await ensureVideoReady())) return null;
+    return canvasToBase64(grabFrame(null, 1600), 'medium');
+}
+
 async function captureRegionScreenshot() {
     if (!(await ensureVideoReady())) {
         cheatingDaddy.setStatus('Screen capture not ready');
@@ -911,6 +917,11 @@ ipcRenderer.on('shortcut-region-screenshot', () => {
 ipcRenderer.on('shortcut-answer-now', () => {
     if (cheatingDaddy.getCurrentView() === 'assistant') answerNow();
 });
+ipcRenderer.on('shortcut-quick-ask', () => {
+    const input = cheatingDaddyApp?.shadowRoot?.querySelector('assistant-view')?.shadowRoot?.querySelector('#textInput');
+    if (input) input.focus();
+});
+
 ipcRenderer.on('shortcut-push-to-talk', () => {
     if (cheatingDaddy.getCurrentView() === 'assistant') togglePushToTalk();
 });
@@ -1324,8 +1335,59 @@ const theme = {
     },
 };
 
+// Bridge for the newer feature modules: only these channels can be invoked from views
+const API_CHANNELS = new Set([
+    'notes:generate',
+    'notes:preview',
+    'notes:improve',
+    'notes:update',
+    'notes:create',
+    'notes:import',
+    'notes:detach',
+    'notes:export',
+    'notes:markdown',
+    'history:ask',
+    'session:save-notepad',
+    'memory:reindex',
+    'usage:summary',
+    'modes:list',
+    'modes:save',
+    'modes:delete',
+    'skills:list',
+    'skills:save',
+    'skills:delete',
+    'skills:import',
+    'insights:context-assistant',
+    'insights:role',
+    'insights:company',
+    'fast-ask',
+    'fast-action',
+    'fast-answer-request',
+    'fast-followup',
+    'fast-pause',
+    'fast-get-requests',
+    'fast-update-settings',
+    'window:set-opacity',
+    'window:list-displays',
+    'set-skip-taskbar',
+]);
+const EVENT_CHANNELS = new Set(['request-update', 'request-removed', 'requests-reset', 'pause-state', 'latency-trace', 'notes-status']);
+const api = {
+    invoke(channel, ...args) {
+        if (!API_CHANNELS.has(channel)) return Promise.reject(new Error(`Channel not allowed: ${channel}`));
+        return ipcRenderer.invoke(channel, ...args);
+    },
+    on(channel, callback) {
+        if (!EVENT_CHANNELS.has(channel)) throw new Error(`Event not allowed: ${channel}`);
+        const listener = (event, data) => callback(data);
+        ipcRenderer.on(channel, listener);
+        return () => ipcRenderer.removeListener(channel, listener);
+    },
+};
+
 // Consolidated cheatingDaddy object - all functions in one place
 const cheatingDaddy = {
+    api,
     // App version
     getVersion: async () => ipcRenderer.invoke('get-app-version'),
 
@@ -1347,6 +1409,7 @@ const cheatingDaddy = {
     startAutoScreenshots,
     stopAutoScreenshots,
     captureRegionScreenshot,
+    grabScreenshot,
     togglePushToTalk,
     answerNow,
     transformLastResponse,

@@ -5,6 +5,9 @@
 const fs = require('fs');
 const path = require('path');
 const { ipcMain, dialog, BrowserWindow } = require('electron');
+
+// Dialogs belong to the app window, not a popped-out notes window or a hidden PDF window
+const appWindow = () => BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.webContents.getURL().startsWith('file:')) || null;
 const { listDocuments, getDocument, saveDocument, deleteDocument } = require('../storage');
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -117,7 +120,7 @@ function setupDocumentIpcHandlers() {
     });
 
     ipcMain.handle('documents:import', async () => {
-        const window = BrowserWindow.getAllWindows()[0];
+        const window = appWindow();
         const result = await dialog.showOpenDialog(window, {
             title: 'Add resume, job description or reference file',
             properties: ['openFile', 'multiSelections'],

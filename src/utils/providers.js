@@ -70,6 +70,15 @@ const PROVIDERS = {
         textModel: 'llama3.2',
         visionModel: 'llama3.2-vision',
     },
+    deepgram: {
+        label: 'Deepgram (speech only, free credit)',
+        baseUrl: 'https://api.deepgram.com/v1',
+        keyUrl: 'https://console.deepgram.com/signup',
+        sttOnly: true,
+        textModel: '',
+        visionModel: '',
+        sttModel: 'nova-3',
+    },
     custom: {
         label: 'Custom OpenAI-compatible',
         baseUrl: '',
@@ -79,7 +88,26 @@ const PROVIDERS = {
     },
 };
 
-const STT_PROVIDERS = ['groq', 'openai', 'custom'];
+const STT_PROVIDERS = ['groq', 'deepgram', 'openai', 'custom'];
+
+const EMBEDDING_PROVIDERS = {
+    gemini: 'gemini-embedding-001',
+    openai: 'text-embedding-3-small',
+    ollama: 'nomic-embed-text',
+    custom: 'text-embedding-3-small',
+};
+
+function usage() {
+    return require('./usage');
+}
+
+function messageChars(messages) {
+    return messages.reduce(
+        (n, m) =>
+            n + (typeof m.content === 'string' ? m.content.length : m.content.reduce((k, part) => k + (part.text ? part.text.length : 1000), 0)),
+        0
+    );
+}
 
 function getProviderKey(providerId) {
     const creds = getCredentials();
@@ -241,11 +269,17 @@ function findFallback(role, triedIds) {
 async function streamChat(options) {
     // Rotate through a key pool on 429 before giving up on this provider
     const attempts = getKeyPoolSize(options.providerId);
+    const started = Date.now();
     for (let attempt = 1; ; attempt++) {
         try {
-            return await streamChatOnce(options);
+            const text = await streamChatOnce(options);
+            usage().recordChat(options.providerId, options.model, messageChars(options.messages), text.length, Date.now() - started);
+            return text;
         } catch (error) {
-            if (error.status !== 429 || attempt >= attempts) throw error;
+            if (error.status !== 429 || attempt >= attempts) {
+                if (error.name !== 'AbortError') usage().recordError(options.providerId, options.model);
+                throw error;
+            }
             rotateKey(options.providerId);
         }
     }
@@ -328,9 +362,31 @@ function createWavBuffer(pcm16Buffer, sampleRate = 16000) {
 }
 
 /** Transcribe 16 kHz mono PCM16 audio with an OpenAI-compatible /audio/transcriptions endpoint. */
-async function transcribe({ providerId, model, pcm16k, language, prompt }) {
+async function transcribe(options) {
+    const started = Date.now();
+    const text = await transcribeOnce(options);
+    usage().recordAudio(options.providerId, options.model, options.pcm16k.length / 32000, Date.now() - started);
+    return text;
+}
+
+async function transcribeDeepgram({ model, pcm16k, language }) {
+    const params = new URLSearchParams({ model: model || 'nova-3', smart_format: 'true', punctuate: 'true' });
+    if (language) params.set('language', language);
+    else params.set('detect_language', 'true');
+    const response = await fetch(`${getBaseUrl('deepgram')}/listen?${params}`, {
+        method: 'POST',
+        headers: { Authorization: `Token ${getProviderKey('deepgram')}`, 'Content-Type': 'audio/wav' },
+        body: createWavBuffer(pcm16k),
+    });
+    if (!response.ok) throw httpError(`Deepgram HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`, response.status);
+    const json = await response.json();
+    return (json.results?.channels?.[0]?.alternatives?.[0]?.transcript || '').trim();
+}
+
+async function transcribeOnce({ providerId, model, pcm16k, language, prompt }) {
     const provider = PROVIDERS[providerId];
     if (!STT_PROVIDERS.includes(providerId)) throw new Error(`${provider?.label || providerId} does not offer speech-to-text`);
+    if (providerId === 'deepgram') return transcribeDeepgram({ model, pcm16k, language });
 
     const apiKey = getProviderKey(providerId);
     const form = new FormData();
@@ -351,6 +407,33 @@ async function transcribe({ providerId, model, pcm16k, language, prompt }) {
     }
     const result = await response.json();
     return (result.text || '').trim();
+}
+
+/** Embed texts with the configured embeddings provider. Returns null when set to local keyword search. */
+async function embed(texts) {
+    const prefs = getPreferences();
+    const providerId = prefs.embeddingProvider || 'local';
+    if (providerId === 'local' || !EMBEDDING_PROVIDERS[providerId]) return null;
+    if (!isProviderReady(providerId)) throw new Error(`Embeddings provider ${PROVIDERS[providerId].label} is not configured`);
+    const model = (prefs.embeddingModel || '').trim() || EMBEDDING_PROVIDERS[providerId];
+    const headers = { 'Content-Type': 'application/json' };
+    const apiKey = getProviderKey(providerId);
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const vectors = [];
+    // Small batches keep free tiers happy
+    for (let i = 0; i < texts.length; i += 32) {
+        const batch = texts.slice(i, i + 32);
+        const response = await fetch(`${getBaseUrl(providerId)}/embeddings`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ model, input: batch }),
+        });
+        if (!response.ok) throw httpError(`Embeddings HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`, response.status);
+        const json = await response.json();
+        for (const item of json.data) vectors.push(item.embedding);
+    }
+    usage().recordChat(providerId, model, texts.join('').length, 0, 0);
+    return { model: `${providerId}/${model}`, vectors };
 }
 
 async function listModels(providerId) {
@@ -386,6 +469,8 @@ function getProviderCatalog() {
         visionModel: p.visionModel,
         sttModel: p.sttModel || '',
         supportsStt: STT_PROVIDERS.includes(id),
+        sttOnly: !!p.sttOnly,
+        supportsEmbeddings: !!EMBEDDING_PROVIDERS[id],
     }));
 }
 
@@ -398,6 +483,7 @@ module.exports = {
     findFallback,
     streamChat,
     transcribe,
+    embed,
     listModels,
     getProviderCatalog,
     stripThinking,
