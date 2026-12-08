@@ -701,10 +701,16 @@ async function ask(text, { useTranscript = true, images = [], kind = 'typed', la
         question = `/${skillUse.skill.name} ${skillUse.rest}`.trim();
     }
 
+    // Typed and spoken questions follow the "+ Call" switch; quick actions always use the call
+    if (kind === 'typed' && getPreferences().useTranscriptInAsk === false) useTranscript = false;
+
     let prefix = '';
     if (useTranscript) {
-        const recent = unanswered.length ? unanswered : recentTranscript(2, 12);
-        if (recent.length) prefix = `Recent transcript:\n${formatEntries(recent)}\n\n`;
+        // The last two minutes of the call, plus anything older that was never answered
+        const recent = recentTranscript(2, 12);
+        const older = unanswered.filter(e => !recent.includes(e));
+        const entries = [...older, ...recent].sort((a, b) => a.timestamp - b.timestamp);
+        if (entries.length) prefix = `Recent transcript:\n${formatEntries(entries)}\n\n`;
         unanswered = [];
     }
     prefix = (await memoryContext(question)) + prefix;

@@ -766,6 +766,73 @@ async function grabScreenshot() {
     return canvasToBase64(grabFrame(null, 1600), 'medium');
 }
 
+// Pre-call audio check: listens to system audio and the mic for a few seconds and reports
+// the loudness of each, so a silent device is found before the interview, not during it.
+let audioTestRunning = false;
+async function testAudio(seconds = 15, onLevel = () => {}) {
+    if (mediaStream) return { success: false, error: 'Stop the session first: the test opens the same devices.' };
+    if (audioTestRunning) return { success: false, error: 'A test is already running.' };
+    audioTestRunning = true;
+    const streams = [];
+    const context = new AudioContext();
+    const meters = {};
+    const errors = {};
+    const addMeter = (name, stream) => {
+        const track = stream.getAudioTracks()[0];
+        if (!track) return void (errors[name] = 'No audio track');
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 2048;
+        context.createMediaStreamSource(new MediaStream([track])).connect(analyser);
+        meters[name] = { analyser, buffer: new Float32Array(analyser.fftSize), peak: 0, sum: 0, count: 0, device: track.label || '' };
+    };
+    try {
+        try {
+            const system = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 1 }, audio: true });
+            streams.push(system);
+            addMeter('system', system);
+        } catch (error) {
+            errors.system = error.message || String(error);
+        }
+        try {
+            const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+            streams.push(mic);
+            addMeter('mic', mic);
+        } catch (error) {
+            errors.mic = error.message || String(error);
+        }
+
+        const end = Date.now() + Math.max(3, Math.min(60, Number(seconds) || 15)) * 1000;
+        while (Date.now() < end) {
+            await new Promise(r => setTimeout(r, 100));
+            const levels = {};
+            for (const [name, m] of Object.entries(meters)) {
+                m.analyser.getFloatTimeDomainData(m.buffer);
+                let total = 0;
+                for (const v of m.buffer) total += v * v;
+                const rms = Math.sqrt(total / m.buffer.length);
+                m.peak = Math.max(m.peak, rms);
+                m.sum += rms;
+                m.count += 1;
+                levels[name] = rms;
+            }
+            onLevel(levels, Math.ceil((end - Date.now()) / 1000));
+        }
+
+        // RMS 0.01 is roughly quiet speech; below 0.002 is effectively silence
+        const report = name => {
+            const m = meters[name];
+            if (!m) return { ok: false, heard: false, error: errors[name] || 'Not available' };
+            const heard = m.peak > 0.01;
+            return { ok: true, heard, peak: +m.peak.toFixed(4), average: +(m.sum / Math.max(1, m.count)).toFixed(4), device: m.device };
+        };
+        return { success: true, system: report('system'), mic: report('mic') };
+    } finally {
+        streams.forEach(s => s.getTracks().forEach(t => t.stop()));
+        context.close().catch(() => {});
+        audioTestRunning = false;
+    }
+}
+
 async function captureRegionScreenshot() {
     if (!(await ensureVideoReady())) {
         cheatingDaddy.setStatus('Screen capture not ready');
@@ -1410,6 +1477,7 @@ const cheatingDaddy = {
     stopAutoScreenshots,
     captureRegionScreenshot,
     grabScreenshot,
+    testAudio,
     togglePushToTalk,
     answerNow,
     transformLastResponse,

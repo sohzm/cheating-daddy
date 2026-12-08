@@ -626,10 +626,12 @@ export class AssistantView extends LitElement {
         this.pushToTalkActive = false;
         this._transcriptExpanded = false;
         this._translateLanguage = '';
+        this._useTranscript = true;
         cheatingDaddy.storage
             .getPreferences()
             .then(prefs => {
                 this._translateLanguage = prefs.translateLanguage || '';
+                this._useTranscript = prefs.useTranscriptInAsk !== false;
                 this._customButtons = Array.isArray(prefs.customButtons) ? prefs.customButtons.filter(b => b && b.label && b.prompt) : [];
             })
             .catch(() => {});
@@ -897,7 +899,7 @@ export class AssistantView extends LitElement {
         if (this.isFast && this._attachments.length) {
             const images = this._attachments;
             this._attachments = [];
-            const result = await cheatingDaddy.api.invoke('fast-ask', { text: message, images, useTranscript: true });
+            const result = await cheatingDaddy.api.invoke('fast-ask', { text: message, images, useTranscript: this._useTranscript });
             if (!result.success) cheatingDaddy.setStatus('Error: ' + result.error);
             this._viewRequestId = null;
             return;
@@ -948,6 +950,13 @@ export class AssistantView extends LitElement {
         if (!base64) return;
         if (this._attachments.length >= 6) return cheatingDaddy.setStatus('Up to 6 images per question');
         this._attachments = [...this._attachments, base64];
+    }
+
+    // Whether typed questions include the live call transcript (saved, and read by the engine)
+    async toggleUseTranscript() {
+        this._useTranscript = !this._useTranscript;
+        this.requestUpdate();
+        await cheatingDaddy.storage.updatePreference('useTranscriptInAsk', this._useTranscript);
     }
 
     async attachScreen() {
@@ -1483,8 +1492,19 @@ export class AssistantView extends LitElement {
                 ${
                     this.isFast
                         ? html`<button class="chip" title="Attach a screenshot to your next question" @click=${() => this.attachScreen()}>
-                              + Screen
-                          </button>`
+                                  + Screen
+                              </button>
+                              <button
+                                  class="chip ${this._useTranscript ? 'on' : ''}"
+                                  title=${
+                                      this._useTranscript
+                                          ? 'Typed questions include the live call transcript. Click to ask without it.'
+                                          : 'Typed questions ignore the call. Click to include the live transcript.'
+                                  }
+                                  @click=${() => this.toggleUseTranscript()}
+                              >
+                                  ${this._useTranscript ? '+ Call' : '- Call'}
+                              </button>`
                         : ''
                 }
                 <div class="input-bar-inner">

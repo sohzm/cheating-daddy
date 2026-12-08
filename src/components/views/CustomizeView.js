@@ -150,6 +150,35 @@ export class CustomizeView extends LitElement {
                 background: rgba(241, 76, 76, 0.11);
             }
 
+            .meter-row {
+                display: grid;
+                grid-template-columns: 90px 1fr 70px;
+                align-items: center;
+                gap: 10px;
+                font-size: var(--font-size-xs);
+            }
+
+            .meter {
+                height: 8px;
+                border-radius: 4px;
+                background: var(--bg-elevated, rgba(255, 255, 255, 0.06));
+                overflow: hidden;
+            }
+
+            .meter > div {
+                height: 100%;
+                background: var(--accent);
+                transition: width 0.1s linear;
+            }
+
+            .meter-verdict.good {
+                color: var(--success, #3fb950);
+            }
+
+            .meter-verdict.bad {
+                color: var(--danger);
+            }
+
             .danger-button:disabled {
                 opacity: 0.5;
                 cursor: not-allowed;
@@ -196,6 +225,7 @@ export class CustomizeView extends LitElement {
         _windowOpacity: { state: true },
         _displays: { state: true },
         _captureDisplayId: { state: true },
+        _audioTest: { state: true },
         _autoDeleteDays: { state: true },
         _usage: { state: true },
         _memoryStatus: { state: true },
@@ -222,6 +252,7 @@ export class CustomizeView extends LitElement {
         this._windowOpacity = 1;
         this._displays = [];
         this._captureDisplayId = '';
+        this._audioTest = null;
         this._autoDeleteDays = 'never';
         this._usage = null;
         this._memoryStatus = '';
@@ -626,6 +657,7 @@ export class CustomizeView extends LitElement {
                               `
                             : ''
                     }
+                    ${this.renderAudioTest()}
                     <div class="form-group">
                         <label class="form-label">Image Quality</label>
                         <select class="control" .value=${this.selectedImageQuality} @change=${this.handleImageQualitySelect}>
@@ -636,6 +668,65 @@ export class CustomizeView extends LitElement {
                     </div>
                 </div>
             </section>
+        `;
+    }
+
+    async runAudioTest() {
+        this._audioTest = { running: true, remaining: 15, levels: {}, result: null };
+        const result = await cheatingDaddy.testAudio(15, (levels, remaining) => {
+            this._audioTest = { ...this._audioTest, levels, remaining };
+        });
+        this._audioTest = { running: false, levels: {}, result };
+    }
+
+    _renderMeter(name, label) {
+        const t = this._audioTest;
+        const r = t.result?.[name];
+        // Speech RMS sits around 0.01-0.2; scale so normal speech fills most of the bar
+        const level = Math.min(1, Math.sqrt((t.levels[name] || 0) / 0.2));
+        let verdict = '';
+        let cls = '';
+        if (r) {
+            if (!r.ok) [verdict, cls] = ['Unavailable', 'bad'];
+            else if (r.heard) [verdict, cls] = ['Heard', 'good'];
+            else [verdict, cls] = ['Silent', 'bad'];
+        }
+        return html`<div class="meter-row">
+            <span>${label}</span>
+            <div class="meter"><div style="width:${r ? Math.min(100, Math.sqrt((r.peak || 0) / 0.2) * 100) : level * 100}%"></div></div>
+            <span class="meter-verdict ${cls}">${verdict || (t.running ? '...' : '')}</span>
+        </div>`;
+    }
+
+    renderAudioTest() {
+        const t = this._audioTest;
+        const result = t?.result;
+        const tips = [];
+        if (result && !result.success) tips.push(result.error);
+        if (result?.success) {
+            if (!result.system.ok) tips.push('System audio could not be opened: ' + result.system.error);
+            else if (!result.system.heard)
+                tips.push('No system audio heard. Check the output device and volume, and play something during the test.');
+            if (!result.mic.ok) tips.push('Microphone could not be opened: ' + result.mic.error + '. Check Windows microphone privacy settings.');
+            else if (!result.mic.heard) tips.push('Your microphone was silent. Check it is not muted and is the Windows default input.');
+            if (result.mic.heard && this.audioMode === 'speaker_only')
+                tips.push('Your mic works, but Audio Mode is Speaker Only, so your own voice is not transcribed.');
+            if (!tips.length) tips.push('Both inputs work.');
+        }
+        return html`
+            <div class="form-group">
+                <label class="form-label">Test Audio</label>
+                <div class="form-help">Play a video and talk for 15 seconds. Checks that the app can hear the call and your microphone.</div>
+                <button class="control" style="width:auto;padding:8px 10px;" ?disabled=${t?.running} @click=${() => this.runAudioTest()}>
+                    ${t?.running ? `Listening... ${t.remaining}s` : 'Test audio (15 s)'}
+                </button>
+                ${
+                    t
+                        ? html`${this._renderMeter('system', 'System audio')} ${this._renderMeter('mic', 'Microphone')}
+                          ${tips.map(tip => html`<div class="form-help">${tip}</div>`)}`
+                        : ''
+                }
+            </div>
         `;
     }
 
