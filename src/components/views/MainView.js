@@ -22,18 +22,21 @@ export class MainView extends LitElement {
             box-sizing: border-box;
         }
 
+        /* Grows with its content so the page scrolls; the form is centered only when it fits
+           (auto margins), because justify-content: center pushes overflow above the scroll start.
+           Spacing lives on .form-wrapper: the app shell's * { padding: 0 } reset overrides :host padding. */
         :host {
-            height: 100%;
+            min-height: 100%;
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: center;
-            padding: var(--space-xl) var(--space-lg);
         }
 
         .form-wrapper {
-            width: 100%;
-            max-width: 420px;
+            margin: auto 0;
+            padding: var(--space-lg) 0 var(--space-xl);
+            width: calc(100% - 2 * var(--space-lg));
+            max-width: 600px;
             display: flex;
             flex-direction: column;
             gap: var(--space-md);
@@ -183,6 +186,18 @@ export class MainView extends LitElement {
             gap: var(--space-md);
             padding: 14px;
             border-top: 1px solid var(--border);
+        }
+
+        /* Fast-mode sections: fields side by side; hints, checkboxes and notes span the width */
+        .config-content.config-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 12px;
+            row-gap: var(--space-md);
+        }
+
+        .config-grid > :not(.form-group) {
+            grid-column: 1 / -1;
         }
 
         .config-note {
@@ -714,6 +729,159 @@ export class MainView extends LitElement {
             color: var(--error-color, #f14c4c);
             margin-bottom: 8px;
             line-height: 1.4;
+        }
+
+        /* ── Polish ── */
+
+        .page-title {
+            font-size: 24px;
+            letter-spacing: -0.3px;
+        }
+
+        .config-section {
+            border-radius: var(--radius-lg);
+            transition:
+                border-color var(--transition),
+                background var(--transition);
+        }
+
+        .config-section:hover {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .config-section[open] {
+            border-color: rgba(255, 255, 255, 0.1);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 120px), var(--bg-surface);
+        }
+
+        .config-summary {
+            padding: 14px 16px;
+            border-radius: var(--radius-lg);
+            transition: background var(--transition);
+        }
+
+        .config-summary:hover {
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .config-summary:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: -2px;
+        }
+
+        .config-summary-title {
+            font-size: var(--font-size-base);
+            font-weight: var(--font-weight-semibold);
+        }
+
+        .config-content {
+            padding: 16px;
+        }
+
+        .config-chevron {
+            width: 18px;
+            height: 18px;
+            padding: 2px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        input,
+        select,
+        textarea {
+            border-radius: var(--radius-md);
+            height: 38px;
+        }
+
+        textarea {
+            height: auto;
+        }
+
+        .start-button {
+            height: 46px;
+            border-radius: var(--radius-md);
+            letter-spacing: 0.1px;
+            box-shadow:
+                0 1px 0 rgba(255, 255, 255, 0.35) inset,
+                0 6px 20px rgba(0, 0, 0, 0.35);
+            transition:
+                transform var(--transition),
+                box-shadow var(--transition),
+                opacity var(--transition);
+        }
+
+        .start-button:hover {
+            opacity: 1;
+            transform: translateY(-1px);
+            box-shadow:
+                0 1px 0 rgba(255, 255, 255, 0.35) inset,
+                0 10px 28px rgba(0, 0, 0, 0.45);
+        }
+
+        .start-button:active {
+            transform: translateY(0);
+        }
+
+        .start-button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        .start-button.disabled:hover {
+            transform: none;
+        }
+
+        .mini-btn {
+            height: 38px;
+            padding: 0 12px;
+            border-radius: var(--radius-md);
+            font-size: var(--font-size-xs);
+            font-weight: var(--font-weight-medium);
+            transition:
+                border-color var(--transition),
+                color var(--transition),
+                background var(--transition);
+        }
+
+        .mini-btn:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.06);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .mini-btn:disabled {
+            opacity: 0.5;
+            cursor: progress;
+        }
+
+        .mode-links {
+            gap: var(--space-sm);
+        }
+
+        .mode-link {
+            padding: 7px 14px;
+            border: 1px solid var(--border);
+            border-radius: 100px;
+            transition:
+                color var(--transition),
+                border-color var(--transition),
+                background var(--transition);
+        }
+
+        .mode-link:hover {
+            border-color: rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        .mode-link:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        input[type='checkbox'] {
+            accent-color: var(--accent);
+            width: 16px;
+            height: 16px;
+            padding: 0;
         }
     `;
 
@@ -1284,7 +1452,7 @@ export class MainView extends LitElement {
                     </span>
                     ${this._renderConfigChevron()}
                 </summary>
-                <div class="config-content">
+                <div class="config-content config-grid">
                     <div class="form-group">
                         <label class="form-label">Provider</label>
                         ${this._renderProviderSelect('textProvider')}
@@ -1304,7 +1472,7 @@ export class MainView extends LitElement {
                     </span>
                     ${this._renderConfigChevron()}
                 </summary>
-                <div class="config-content">
+                <div class="config-content config-grid">
                     <div class="form-group">
                         <label class="form-label">Vision provider</label>
                         ${this._renderProviderSelect('visionProvider', { visionOnly: true })}
@@ -1332,7 +1500,7 @@ export class MainView extends LitElement {
                     </span>
                     ${this._renderConfigChevron()}
                 </summary>
-                <div class="config-content">
+                <div class="config-content config-grid">
                     ${this._renderPrefSelect('answerLength', 'Length', 'medium', [
                         ['short', 'Short (1-2 sentences)'],
                         ['medium', 'Medium'],
@@ -1403,7 +1571,7 @@ export class MainView extends LitElement {
                     </span>
                     ${this._renderConfigChevron()}
                 </summary>
-                <div class="config-content">
+                <div class="config-content config-grid">
                     <div class="form-group">
                         <label class="form-label">Auto-answer</label>
                         <select .value=${this._pref('autoAnswerMode', 'smart')} @change=${e => this._setPref('autoAnswerMode', e.target.value)}>
@@ -1806,7 +1974,7 @@ export class MainView extends LitElement {
                 <div class="page-subtitle">
                     ${
                         this._mode === 'fast'
-                            ? 'Free, fast cloud models: Groq, Cerebras, OpenRouter, Gemini, Claude, OpenAI, Ollama'
+                            ? 'Free, fast cloud models: Groq and Gemini free tiers, plus OpenRouter, Mistral, Claude, OpenAI or Ollama'
                             : this._mode === 'byok'
                               ? 'Legacy Gemini Live audio session'
                               : 'Run models locally on your machine'

@@ -805,7 +805,7 @@ export class HistoryView extends LitElement {
             return html`
                 <textarea class="control notes-editor" .value=${this._draft} @input=${e => (this._draft = e.target.value)}></textarea>
                 <div class="detail-actions">
-                    <button class="action-btn" @click=${() => this.saveEdit()}>Save</button>
+                    <button class="action-btn primary" @click=${() => this.saveEdit()}>Save</button>
                     <button class="action-btn" @click=${() => (this._editing = false)}>Cancel</button>
                 </div>
             `;
@@ -817,7 +817,7 @@ export class HistoryView extends LitElement {
                           <span class="action-message">${this._preview.label} — preview</span>
                           <div class="notes-body" id="previewBody"></div>
                           <div class="detail-actions">
-                              <button class="action-btn" @click=${() => this.acceptPreview()}>Replace current notes</button>
+                              <button class="action-btn primary" @click=${() => this.acceptPreview()}>Replace current notes</button>
                               <button class="action-btn" @click=${() => (this._preview = null)}>Discard</button>
                           </div>
                       </div>`
@@ -982,7 +982,7 @@ export class HistoryView extends LitElement {
                     <option value="updated">Recently edited</option>
                     <option value="title">Title</option>
                 </select>
-                <button class="action-btn" @click=${() => this.newNote()}>New note</button>
+                <button class="action-btn primary" @click=${() => this.newNote()}>New note</button>
                 <button class="action-btn" @click=${() => this.importNotes()}>Import .md</button>
             </div>
 
@@ -1069,7 +1069,11 @@ export class HistoryView extends LitElement {
             <div class="detail-actions">
                 ${
                     s.kind !== 'manual'
-                        ? html`<button class="action-btn" ?disabled=${this._notesBusy} @click=${() => this.generateNotes(!!s.notes?.markdown)}>
+                        ? html`<button
+                              class="action-btn primary"
+                              ?disabled=${this._notesBusy}
+                              @click=${() => this.generateNotes(!!s.notes?.markdown)}
+                          >
                               ${this._notesBusy ? 'Working...' : s.notes?.markdown ? 'Regenerate' : 'Generate notes'}
                           </button>`
                         : ''
@@ -1087,7 +1091,7 @@ export class HistoryView extends LitElement {
                     <option value="email">Email draft</option>
                 </select>
                 <button class="action-btn" @click=${() => this.popOut()}>Pop out</button>
-                <button class="action-btn" @click=${() => this.deleteSelected()}>Delete</button>
+                <button class="action-btn danger" @click=${() => this.deleteSelected()}>Delete</button>
                 ${this._actionMessage ? html`<span class="action-message">${this._actionMessage}</span>` : ''}
             </div>
             <div class="tab-row">

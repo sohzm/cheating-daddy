@@ -107,7 +107,9 @@ export const unifiedPageStyles = css`
         border-radius: var(--radius-sm);
         padding: 8px 12px;
         font-size: var(--font-size-sm);
-        transition: border-color var(--transition), box-shadow var(--transition);
+        transition:
+            border-color var(--transition),
+            box-shadow var(--transition);
     }
 
     .control:hover:not(:focus) {
@@ -168,5 +170,111 @@ export const unifiedPageStyles = css`
         .unified-page {
             padding: var(--space-md);
         }
+    }
+
+    /* ── Buttons: one style for every page. ":host" raises specificity over each page's own older rules. ── */
+    :host .btn,
+    :host .action-btn,
+    :host .doc-btn,
+    :host button.control {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: auto;
+        height: 32px;
+        padding: 0 14px;
+        border-radius: var(--radius-md);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text-primary);
+        font-size: 12.5px;
+        font-weight: var(--font-weight-medium);
+        line-height: 1;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+            background var(--transition),
+            border-color var(--transition),
+            color var(--transition),
+            transform 80ms ease;
+    }
+
+    :host .btn:hover:not(:disabled),
+    :host .action-btn:hover:not(:disabled),
+    :host .doc-btn:hover:not(:disabled),
+    :host button.control:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.08);
+        border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    :host .btn:active:not(:disabled),
+    :host .action-btn:active:not(:disabled),
+    :host .doc-btn:active:not(:disabled),
+    :host button.control:active:not(:disabled) {
+        transform: translateY(1px);
+    }
+
+    :host .btn:focus-visible,
+    :host .action-btn:focus-visible,
+    :host .doc-btn:focus-visible,
+    :host button.control:focus-visible,
+    :host .danger-button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    :host .btn:disabled,
+    :host .action-btn:disabled,
+    :host .doc-btn:disabled,
+    :host button.control:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    /* Primary follows the theme's text colour (the accent is white in some themes) */
+    :host .btn.primary,
+    :host .action-btn.primary {
+        background: var(--text-primary);
+        border-color: var(--text-primary);
+        color: var(--bg-app);
+        font-weight: var(--font-weight-semibold);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    :host .btn.primary:hover:not(:disabled),
+    :host .action-btn.primary:hover:not(:disabled) {
+        background: var(--text-primary);
+        border-color: var(--text-primary);
+        opacity: 0.88;
+    }
+
+    :host .btn.danger,
+    :host .action-btn.danger,
+    :host .doc-btn.danger {
+        color: var(--danger);
+        background: transparent;
+        border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    :host .btn.danger:hover:not(:disabled),
+    :host .action-btn.danger:hover:not(:disabled),
+    :host .doc-btn.danger:hover:not(:disabled) {
+        background: rgba(239, 68, 68, 0.1);
+        border-color: rgba(239, 68, 68, 0.6);
+    }
+
+    :host .danger-button {
+        height: 32px;
+        padding: 0 14px;
+        border-radius: var(--radius-md);
+        font-size: 12.5px;
+        font-weight: var(--font-weight-medium);
+        cursor: pointer;
+        transition: background var(--transition);
+    }
+
+    :host input[type='checkbox'] {
+        accent-color: var(--accent);
     }
 `;

@@ -717,7 +717,7 @@ export class CustomizeView extends LitElement {
             <div class="form-group">
                 <label class="form-label">Test Audio</label>
                 <div class="form-help">Play a video and talk for 15 seconds. Checks that the app can hear the call and your microphone.</div>
-                <button class="control" style="width:auto;padding:8px 10px;" ?disabled=${t?.running} @click=${() => this.runAudioTest()}>
+                <button class="control btn primary" ?disabled=${t?.running} @click=${() => this.runAudioTest()}>
                     ${t?.running ? `Listening... ${t.remaining}s` : 'Test audio (15 s)'}
                 </button>
                 ${
@@ -930,7 +930,7 @@ export class CustomizeView extends LitElement {
                     `
                 )}
                 <div style="margin-top: var(--space-sm);">
-                    <button class="control" style="width:auto;padding:8px 10px;" @click=${this.resetKeybinds}>Reset to defaults</button>
+                    <button class="control" @click=${this.resetKeybinds}>Reset to defaults</button>
                 </div>
             </section>
         `;
@@ -957,7 +957,7 @@ export class CustomizeView extends LitElement {
                     <div class="form-help">Pinned and favorite sessions are kept. Everything is stored only on this computer.</div>
                 </div>
                 <div style="display:flex;gap:var(--space-sm);flex-wrap:wrap;margin-bottom:var(--space-sm)">
-                    <button class="control" style="width:auto;padding:8px 10px;" @click=${() => this._reindexMemory()}>Rebuild memory index</button>
+                    <button class="control" @click=${() => this._reindexMemory()}>Rebuild memory index</button>
                     ${this._memoryStatus ? html`<span class="form-help">${this._memoryStatus}</span>` : ''}
                 </div>
                 <div style="display:flex;gap:var(--space-sm);flex-wrap:wrap;">

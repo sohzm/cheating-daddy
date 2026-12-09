@@ -209,7 +209,7 @@ export class ModesView extends LitElement {
                     .value=${m.noteTemplate || ''}
                 ></textarea>
                 <div class="actions">
-                    <button class="btn" @click=${() => this.saveMode()}>Save mode</button>
+                    <button class="btn primary" @click=${() => this.saveMode()}>Save mode</button>
                     <button class="btn" @click=${() => (this._editMode = null)}>Cancel</button>
                 </div>
             </div>
@@ -229,7 +229,7 @@ export class ModesView extends LitElement {
                     .value=${s.instructions || ''}
                 ></textarea>
                 <div class="actions">
-                    <button class="btn" @click=${() => this.saveSkill()}>Save skill</button>
+                    <button class="btn primary" @click=${() => this.saveSkill()}>Save skill</button>
                     <button class="btn" @click=${() => (this._editSkill = null)}>Cancel</button>
                 </div>
             </div>
@@ -257,10 +257,10 @@ export class ModesView extends LitElement {
                                     html`<div class="item">
                                         <div class="item-main"><span>${m.label}</span><span class="item-sub">${m.instructions}</span></div>
                                         <button class="btn" @click=${() => (this._editMode = m)}>Edit</button>
-                                        <button class="btn" @click=${() => this.deleteMode(m.id)}>Delete</button>
+                                        <button class="btn danger" @click=${() => this.deleteMode(m.id)}>Delete</button>
                                     </div>`
                             )}
-                            ${this._editMode ? this.renderModeEditor() : html`<div><button class="btn" @click=${() => (this._editMode = {})}>New mode</button></div>`}
+                            ${this._editMode ? this.renderModeEditor() : html`<div><button class="btn primary" @click=${() => (this._editMode = {})}>New mode</button></div>`}
                         </div>
                     </section>
 
@@ -274,7 +274,9 @@ export class ModesView extends LitElement {
                                 (b, i) =>
                                     html`<div class="item">
                                         <div class="item-main"><span>${b.label}</span><span class="item-sub">${b.prompt}</span></div>
-                                        <button class="btn" @click=${() => this.saveButtons(this._buttons.filter((_, j) => j !== i))}>Remove</button>
+                                        <button class="btn danger" @click=${() => this.saveButtons(this._buttons.filter((_, j) => j !== i))}>
+                                            Remove
+                                        </button>
                                     </div>`
                             )}
                             <div class="actions">
@@ -285,7 +287,7 @@ export class ModesView extends LitElement {
                                     style="flex:1"
                                     placeholder="Prompt, e.g. Give me a strong reply to their last objection"
                                 />
-                                <button class="btn" @click=${() => this.addButton()}>Add</button>
+                                <button class="btn primary" @click=${() => this.addButton()}>Add</button>
                             </div>
                         </div>
                     </section>
@@ -305,14 +307,14 @@ export class ModesView extends LitElement {
                                             ><span class="item-sub">${s.description}</span>
                                         </div>
                                         <button class="btn" @click=${() => (this._editSkill = s)}>${s.builtIn ? 'Customize' : 'Edit'}</button>
-                                        ${s.builtIn ? '' : html`<button class="btn" @click=${() => this.deleteSkill(s.name)}>Delete</button>`}
+                                        ${s.builtIn ? '' : html`<button class="btn danger" @click=${() => this.deleteSkill(s.name)}>Delete</button>`}
                                     </div>`
                             )}
                             ${
                                 this._editSkill
                                     ? this.renderSkillEditor()
                                     : html`<div class="actions">
-                                          <button class="btn" @click=${() => (this._editSkill = {})}>New skill</button>
+                                          <button class="btn primary" @click=${() => (this._editSkill = {})}>New skill</button>
                                           <button class="btn" @click=${() => this.importSkills()}>Import SKILL.md</button>
                                       </div>`
                             }

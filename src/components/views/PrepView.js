@@ -8,24 +8,46 @@ export class PrepView extends LitElement {
     static styles = [
         unifiedPageStyles,
         css`
+            /* Segmented switch */
             .tabs {
-                display: flex;
-                gap: 6px;
+                display: inline-flex;
+                align-self: flex-start;
+                gap: 2px;
+                padding: 3px;
+                border: 1px solid var(--border);
+                border-radius: 10px;
+                background: var(--bg-surface);
             }
 
             .tab {
-                border: 1px solid var(--border);
-                border-radius: var(--radius-sm);
+                border: none;
+                border-radius: 7px;
                 background: transparent;
-                color: var(--text-muted);
-                padding: 6px 10px;
+                color: var(--text-secondary);
+                height: 30px;
+                padding: 0 14px;
                 cursor: pointer;
-                font-size: var(--font-size-xs);
+                font-size: var(--font-size-sm);
+                font-weight: var(--font-weight-medium);
+                transition:
+                    background var(--transition),
+                    color var(--transition);
+            }
+
+            .tab:hover {
+                color: var(--text-primary);
+                background: rgba(255, 255, 255, 0.04);
+            }
+
+            .tab:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 1px;
             }
 
             .tab.active {
                 color: var(--text-primary);
-                border-color: var(--text-secondary);
+                background: rgba(255, 255, 255, 0.1);
+                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
             }
 
             .btn {
@@ -218,7 +240,7 @@ export class PrepView extends LitElement {
                 ${this._chat.map(m => html`<div class="bubble ${m.role}">${m.content}</div>`)}
             </div>
             ${this._choices.length ? html`<div class="row">${this._choices.map(c => html`<button class="btn" @click=${() => this.sendChat(c)}>${c}</button>`)}</div>` : ''}
-            ${this._summary ? html`<div class="row"><button class="btn" @click=${() => this.useSummary()}>Use this as my context</button></div>` : ''}
+            ${this._summary ? html`<div class="row"><button class="btn primary" @click=${() => this.useSummary()}>Use this as my context</button></div>` : ''}
             <div class="row">
                 <input
                     class="control"
@@ -254,7 +276,9 @@ export class PrepView extends LitElement {
             </div>
             <textarea class="control" id="jobText" placeholder="Optional: paste a job description (otherwise your uploaded one is used)"></textarea>
             <div class="row">
-                <button class="btn" ?disabled=${this._busy} @click=${() => this.analyzeRole()}>${this._busy ? 'Analyzing...' : 'Analyze fit'}</button>
+                <button class="btn primary" ?disabled=${this._busy} @click=${() => this.analyzeRole()}>
+                    ${this._busy ? 'Analyzing...' : 'Analyze fit'}
+                </button>
             </div>
             ${
                 r
@@ -319,7 +343,9 @@ export class PrepView extends LitElement {
             <div class="row">
                 <input class="control" id="company" style="max-width:240px" placeholder="Company name" />
                 <input class="control" id="focus" style="flex:1" placeholder="Optional focus, e.g. QA team, recent layoffs, products" />
-                <button class="btn" ?disabled=${this._busy} @click=${() => this.research()}>${this._busy ? 'Researching...' : 'Research'}</button>
+                <button class="btn primary" ?disabled=${this._busy} @click=${() => this.research()}>
+                    ${this._busy ? 'Researching...' : 'Research'}
+                </button>
             </div>
             ${
                 this._company

@@ -580,6 +580,103 @@ export class AssistantView extends LitElement {
             max-width: 100%;
             height: auto;
         }
+
+        /* ── Polish ── */
+
+        .chip {
+            font-family: var(--font);
+            font-size: 12px;
+            font-weight: var(--font-weight-medium);
+            height: 28px;
+            padding: 0 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            border-color: rgba(255, 255, 255, 0.08);
+            background: rgba(255, 255, 255, 0.04);
+            transition:
+                background var(--transition),
+                border-color var(--transition),
+                color var(--transition),
+                transform 80ms ease;
+        }
+
+        .chip:hover {
+            border-color: rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .chip:active {
+            transform: translateY(1px);
+        }
+
+        .chip:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        .chip.primary,
+        .chip.on {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.28);
+            color: var(--text-primary);
+        }
+
+        .chip.recording {
+            background: rgba(239, 68, 68, 0.12);
+        }
+
+        .input-bar {
+            padding: 10px var(--space-md) 14px;
+            gap: 8px;
+        }
+
+        .input-bar-inner {
+            height: 40px;
+            border-color: rgba(255, 255, 255, 0.1);
+            padding: 0 16px;
+        }
+
+        .input-bar-inner:focus-within {
+            border-color: rgba(255, 255, 255, 0.35);
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+        }
+
+        .input-bar-inner input {
+            font-size: var(--font-size-base);
+        }
+
+        .analyze-btn {
+            height: 40px;
+            border-radius: 100px;
+            padding: 0 18px;
+            font-family: var(--font);
+            font-size: 12.5px;
+            font-weight: var(--font-weight-semibold);
+            transition:
+                border-color var(--transition),
+                transform 80ms ease;
+        }
+
+        .analyze-btn:hover {
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        .analyze-btn:active {
+            transform: translateY(1px);
+        }
+
+        .followup-row {
+            gap: 6px;
+            padding-bottom: 6px;
+        }
+
+        .followup-row input {
+            height: 28px;
+            font-size: 12px;
+            padding: 0 12px;
+            border-radius: 100px;
+        }
     `;
 
     static properties = {
