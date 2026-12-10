@@ -70,7 +70,7 @@ It works with Zoom, Google Meet, Microsoft Teams and any other app that plays au
 | Open source, code you can audit | ✅ | ❌ | ❌ | ❌ |
 | Free forever with your own API key | ✅ | ❌ | ❌ | ❌ |
 | Live answers from audio and screen | ✅ | ✅ | ✅ | ✅ |
-| Desktop app for Windows and macOS | ✅ | ✅ | ❌ | ✅ |
+| Desktop app for Windows and macOS | ✅ | ✅ | ✅ | ✅ |
 | Hidden from screen sharing | ✅ | ✅ | ✅ | ✅ |
 
 Looking for a **Cluely alternative**, a **Final Round AI alternative** or an **Interview Coder alternative** that's free and open source? That's what Cheating Daddy is.
