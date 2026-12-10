@@ -2,7 +2,7 @@
     "name": "cheating-daddy",
     "productName": "cheating-daddy",
     "version": "0.9.0",
-    "description": "cheating daddy",
+    "description": "Free, open-source desktop AI assistant for live interviews, meetings and calls. Real-time answers from your screen and audio, hidden from screen sharing.",
     "main": "src/index.js",
     "scripts": {
         "start": "electron-forge start",
@@ -12,11 +12,19 @@
         "lint": "echo \"No linting configured\""
     },
     "keywords": [
-        "cheating daddy",
-        "cheating daddy ai",
-        "cheating daddy ai assistant",
-        "cheating daddy ai assistant for interviews",
-        "cheating daddy ai assistant for interviews"
+        "ai-interview-assistant",
+        "interview-copilot",
+        "meeting-assistant",
+        "ai-assistant",
+        "real-time",
+        "cluely-alternative",
+        "final-round-ai-alternative",
+        "interview-coder-alternative",
+        "coding-interview",
+        "leetcode",
+        "electron",
+        "gemini",
+        "open-source"
     ],
     "author": {
         "name": "sohzm",
@@ -40,5 +48,6 @@
         "@electron/fuses": "^1.8.0",
         "@reforged/maker-appimage": "^5.0.0",
         "electron": "^30.0.5"
-    }
+    },
+    "homepage": "https://cheatingdaddy.com"
 }
