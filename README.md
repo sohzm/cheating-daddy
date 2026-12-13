@@ -57,7 +57,7 @@ It works with Zoom, Google Meet, Microsoft Teams and any other app that plays au
 - **Sees your screen and hears the call:** answers use both the audio and what's on screen, such as a coding problem or a shared slide.
 - **Hidden from screen sharing:** the overlay doesn't appear in screen shares, recordings or other capture software.
 - **Click-through overlay:** keep typing in your editor or browser through the assistant, without switching windows.
-- **Stays out of the way:** no dock icon, and it stays out of Activity Monitor.
+- **Stays out of the way:** hidden from the Windows taskbar, plus a [System Host build](https://cheatingdaddy.com/download) with a neutral name and icon.
 - **Personalized answers:** add your resume, the job description, company info or any other context.
 - **Profiles:** interview, sales call, business meeting, presentation and negotiation.
 - **Keyboard-first:** move, hide and control everything with shortcuts.
