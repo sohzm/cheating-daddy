@@ -31,6 +31,8 @@ This project is sponsored by Recall.ai.
   <a href="https://cheatingdaddy.com/download">Download</a> ·
   <a href="https://cheatingdaddy.com/tutorial">Tutorial</a> ·
   <a href="https://cheatingdaddy.com/help">Help</a> ·
+  <a href="https://cheatingdaddy.com/compare">Compare</a> ·
+  <a href="https://cheatingdaddy.com/blog">Blog</a> ·
   <a href="https://discord.gg/By8HjKQm5G">Discord</a>
 </p>
 
@@ -43,11 +45,12 @@ Cheating Daddy is a real-time AI copilot for live conversations. It transcribes 
 
 Use it for:
 
-- **Coding interviews:** LeetCode-style problems, live coding, explaining your code
-- **System design interviews**
-- **Behavioral interviews**
+- **[Coding interviews](https://cheatingdaddy.com/for/coding-interviews):** LeetCode-style problems, live coding, explaining your code
+- **[System design interviews](https://cheatingdaddy.com/for/system-design-interviews)**
+- **[Behavioral interviews](https://cheatingdaddy.com/for/behavioral-interviews)**
 - **Product management, consulting case and finance interviews**
-- **Sales calls, client meetings, negotiations and presentations**
+- **[Sales calls](https://cheatingdaddy.com/for/sales-calls) and negotiations**
+- **[Meetings and presentations](https://cheatingdaddy.com/for/meetings)**
 
 It works with Zoom, Google Meet, Microsoft Teams and any other app that plays audio and shows on your screen.
 
@@ -73,7 +76,7 @@ It works with Zoom, Google Meet, Microsoft Teams and any other app that plays au
 | Desktop app for Windows and macOS | ✅ | ✅ | ✅ | ✅ |
 | Hidden from screen sharing | ✅ | ✅ | ✅ | ✅ |
 
-Looking for a **Cluely alternative**, a **Final Round AI alternative** or an **Interview Coder alternative** that's free and open source? That's what Cheating Daddy is.
+Looking for a **[Cluely alternative](https://cheatingdaddy.com/alternatives/cluely)**, a **[Final Round AI alternative](https://cheatingdaddy.com/alternatives/final-round-ai)** or an **[Interview Coder alternative](https://cheatingdaddy.com/alternatives/interview-coder)** that's free and open source? That's what Cheating Daddy is. See the [full comparison](https://cheatingdaddy.com/compare) and [what each tool costs](https://cheatingdaddy.com/pricing-compared).
 
 ## Pricing
 
@@ -93,7 +96,7 @@ See current prices at [cheatingdaddy.com](https://cheatingdaddy.com/#pricing).
 4. Start a session before your call. Answers appear in the overlay as questions are asked.
 
 > [!NOTE]
-> Use the latest version of macOS or Windows; older versions have limited support. On macOS, grant screen recording and audio permissions ([guide](https://cheatingdaddy.com/help/macos-audio)). If macOS warns about the installer, see [this fix](https://cheatingdaddy.com/help/macos-install-warning).
+> Use the latest version of macOS or Windows; older versions have limited support. On macOS, grant screen recording and audio permissions ([guide](https://cheatingdaddy.com/help/macos-audio)).
 
 > [!TIP]
 > When testing on your own, it answers questions from the *other* side of the call. Play an interview video or have a friend ask you something, instead of asking it directly.
