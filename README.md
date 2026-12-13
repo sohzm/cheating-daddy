@@ -80,8 +80,8 @@ Looking for a **Cluely alternative**, a **Final Round AI alternative** or an **I
 | Plan | Price | What you get |
 |---|---|---|
 | **Free** | $0, forever | The full open-source app. Bring your own Gemini or Groq API key and pay your provider directly. |
-| **Pro** | Monthly, quarterly or yearly | 100 hours a month, no API key needed, top AI models, an in-depth interview report, priority support |
-| **Per interview** | Pay per hour | Same as Pro, with no subscription |
+| **Hour packs** | Pay per hour | No API key needed, top AI models, an in-depth interview report; hours never expire, no subscription |
+| **Lifetime** | Pay once | Same as hour packs, with 60 hours every month (fair use) |
 
 See current prices at [cheatingdaddy.com](https://cheatingdaddy.com/#pricing).
 
