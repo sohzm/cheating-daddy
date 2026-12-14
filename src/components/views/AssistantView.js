@@ -28,6 +28,38 @@ export class AssistantView extends LitElement {
             color: var(--text-primary);
         }
 
+        /* Chat | Single switch */
+        .view-switch {
+            display: inline-flex;
+            height: 28px;
+            padding: 2px;
+            gap: 2px;
+            border-radius: 100px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .view-switch button {
+            border: none;
+            border-radius: 100px;
+            padding: 0 10px;
+            background: transparent;
+            color: var(--text-muted);
+            font-family: var(--font);
+            font-size: 12px;
+            font-weight: var(--font-weight-medium);
+            cursor: pointer;
+        }
+
+        .view-switch button:hover {
+            color: var(--text-primary);
+        }
+
+        .view-switch button.on {
+            background: rgba(255, 255, 255, 0.14);
+            color: var(--text-primary);
+        }
+
         /* ── Chat view ── */
         .response-container.chat {
             padding: var(--space-sm) var(--space-md) var(--space-md);
@@ -780,7 +812,8 @@ export class AssistantView extends LitElement {
         this._requests = [];
         this._showRequests = false;
         // Chat view (questions left, answers right) is the default in Fast mode; the choice is remembered
-        this._chatView = localStorage.getItem('cd.chatView') !== '0';
+        // (new key: the old single "Chat" chip was easy to switch off by accident)
+        this._chatView = localStorage.getItem('cd.view') !== 'single';
         this._viewRequestId = null;
         this._paused = false;
         this._latency = null;
@@ -1405,9 +1438,9 @@ export class AssistantView extends LitElement {
         return this.isFast && this._chatView;
     }
 
-    toggleChatView() {
-        this._chatView = !this._chatView;
-        localStorage.setItem('cd.chatView', this._chatView ? '1' : '0');
+    setChatView(on) {
+        this._chatView = on;
+        localStorage.setItem('cd.view', on ? 'chat' : 'single');
     }
 
     _escape(text) {
@@ -1531,13 +1564,10 @@ export class AssistantView extends LitElement {
                               >
                                   ${this._paused ? '▶ Resume' : '❚❚ Pause'}
                               </button>
-                              <button
-                                  class="chip ${this._chatView ? 'on' : ''}"
-                                  title="Chat view: questions on the left, answers on the right"
-                                  @click=${() => this.toggleChatView()}
-                              >
-                                  Chat
-                              </button>
+                              <span class="view-switch" title="How answers are shown">
+                                  <button class="${this._chatView ? 'on' : ''}" @click=${() => this.setChatView(true)}>Chat</button>
+                                  <button class="${this._chatView ? '' : 'on'}" @click=${() => this.setChatView(false)}>Single</button>
+                              </span>
                               <button class="chip ${this._showRequests ? 'on' : ''}" @click=${() => (this._showRequests = !this._showRequests)}>
                                   Requests${this._requests.length ? ` (${this._requests.length})` : ''}
                               </button>
