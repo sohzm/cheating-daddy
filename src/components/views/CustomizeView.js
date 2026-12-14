@@ -317,6 +317,7 @@ export class CustomizeView extends LitElement {
             { value: 'en-US', name: 'English (US)' },
             { value: 'en-GB', name: 'English (UK)' },
             { value: 'en-AU', name: 'English (Australia)' },
+            { value: 'bg-BG', name: 'Bulgarian (Fast mode)' },
             { value: 'en-IN', name: 'English (India)' },
             { value: 'de-DE', name: 'German (Germany)' },
             { value: 'es-US', name: 'Spanish (US)' },

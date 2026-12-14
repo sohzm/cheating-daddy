@@ -1,6 +1,8 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
 
+const sameText = (a, b) => (a || '').trim() === (b || '').trim();
+
 export class AICustomizeView extends LitElement {
     static styles = [
         unifiedPageStyles,
@@ -26,6 +28,18 @@ export class AICustomizeView extends LitElement {
                 display: flex;
                 flex-direction: column;
             }
+            .saved-row {
+                display: flex;
+                gap: 8px;
+                align-items: center;
+            }
+
+            .saved-row .saved-select,
+            .saved-row input.control {
+                flex: 1;
+                min-width: 0;
+            }
+
             textarea.control {
                 flex: 1;
                 resize: none;
@@ -108,6 +122,10 @@ export class AICustomizeView extends LitElement {
         _pasteOpen: { state: true },
         _docError: { state: true },
         _modes: { state: true },
+        _saved: { state: true },
+        _savedSel: { state: true },
+        _saveOpen: { state: true },
+        _saveMsg: { state: true },
     };
 
     constructor() {
@@ -119,6 +137,10 @@ export class AICustomizeView extends LitElement {
         this._pasteOpen = false;
         this._docError = '';
         this._modes = [];
+        this._saved = [];
+        this._savedSel = '';
+        this._saveOpen = false;
+        this._saveMsg = '';
         window.cheatingDaddy?.api
             .invoke('modes:list')
             .then(r => (this._modes = r.success ? r.data : []))
@@ -225,6 +247,10 @@ export class AICustomizeView extends LitElement {
         try {
             const prefs = await cheatingDaddy.storage.getPreferences();
             this._context = prefs.customPrompt || '';
+            this._saved = Array.isArray(prefs.savedInstructions) ? prefs.savedInstructions : [];
+            const current = this._saved.find(item => sameText(item.text, this._context));
+            this._savedSel = current ? current.name : '';
+            this._loadedName = this._savedSel;
             this.requestUpdate();
         } catch (error) {
             console.error('Error loading AI customize storage:', error);
@@ -238,6 +264,122 @@ export class AICustomizeView extends LitElement {
     async _saveContext(val) {
         this._context = val;
         await cheatingDaddy.storage.updatePreference('customPrompt', val);
+    }
+
+    // ── Saved instruction sets: keep one per call or company and switch between them ──
+
+    async _storeSaved(list) {
+        this._saved = list;
+        await cheatingDaddy.storage.updatePreference('savedInstructions', list);
+    }
+
+    _flash(message) {
+        this._saveMsg = message;
+        clearTimeout(this._flashTimer);
+        this._flashTimer = setTimeout(() => (this._saveMsg = ''), 2500);
+    }
+
+    async _saveAs() {
+        const input = this.shadowRoot.querySelector('#saveName');
+        const name = (input?.value || '').trim().slice(0, 60);
+        if (!name) return input?.focus();
+        const exists = this._saved.some(item => item.name === name);
+        if (exists && !window.confirm(`Replace the saved set "${name}"?`)) return;
+        const entry = { name, text: this._context, savedAt: Date.now() };
+        await this._storeSaved([...this._saved.filter(item => item.name !== name), entry].sort((a, b) => a.name.localeCompare(b.name)));
+        this._savedSel = name;
+        this._loadedName = name;
+        this._saveOpen = false;
+        this._flash(`Saved as "${name}"`);
+    }
+
+    async _loadSaved() {
+        const entry = this._saved.find(item => item.name === this._savedSel);
+        if (!entry || sameText(entry.text, this._context)) return;
+        const unsaved = this._context.trim() && !this._saved.some(item => sameText(item.text, this._context));
+        if (unsaved && !window.confirm('The current instructions are not saved. Replace them anyway?')) return;
+        await this._saveContext(entry.text);
+        this._loadedName = entry.name;
+        this._flash(`Loaded "${entry.name}"`);
+    }
+
+    // Any .txt or .md file becomes a saved set named after the file; no rebuild needed
+    async _importFiles(e) {
+        const files = [...(e.target.files || [])];
+        e.target.value = '';
+        if (!files.length) return;
+        let list = [...this._saved];
+        const names = [];
+        for (const file of files) {
+            const text = (await file.text()).replace(/^\uFEFF/, '').trim();
+            if (!text) continue;
+            const name = file.name.replace(/\.(txt|md)$/i, '').slice(0, 60);
+            if (list.some(item => item.name === name) && !window.confirm(`Replace the saved set "${name}" with the file?`)) continue;
+            list = [...list.filter(item => item.name !== name), { name, text, savedAt: Date.now() }];
+            names.push(name);
+        }
+        if (!names.length) return;
+        await this._storeSaved(list.sort((a, b) => a.name.localeCompare(b.name)));
+        this._savedSel = names[names.length - 1];
+        this._flash(`Imported ${names.map(n => `"${n}"`).join(', ')}. Press Load to use it.`);
+    }
+
+    async _deleteSaved() {
+        const name = this._savedSel;
+        if (!name || !window.confirm(`Delete the saved set "${name}"? The current instructions stay as they are.`)) return;
+        await this._storeSaved(this._saved.filter(item => item.name !== name));
+        this._savedSel = '';
+        this._flash(`Deleted "${name}"`);
+    }
+
+    _renderSaved() {
+        const selected = this._saved.find(item => item.name === this._savedSel);
+        const inUse = selected && sameText(selected.text, this._context);
+        const edited = selected && !inUse && this._loadedName === selected.name;
+        return html`
+            <div class="saved-row">
+                <select class="control saved-select" .value=${this._savedSel} @change=${e => (this._savedSel = e.target.value)}>
+                    <option value="" ?selected=${!this._savedSel}>
+                        ${this._saved.length ? 'Saved instructions...' : 'No saved instructions yet'}
+                    </option>
+                    ${this._saved.map(item => html`<option value=${item.name} ?selected=${item.name === this._savedSel}>${item.name}</option>`)}
+                </select>
+                <button class="btn primary" ?disabled=${!selected || inUse} @click=${() => this._loadSaved()}>Load</button>
+                <button class="btn" @click=${() => (this._saveOpen = !this._saveOpen)}>Save as...</button>
+                <button class="btn" @click=${() => this.shadowRoot.querySelector('#importInstr').click()}>Import .txt</button>
+                <button class="btn danger" ?disabled=${!selected} @click=${() => this._deleteSaved()}>Delete</button>
+                <input id="importInstr" type="file" accept=".txt,.md,text/plain" multiple hidden @change=${e => this._importFiles(e)} />
+            </div>
+            ${
+                this._saveOpen
+                    ? html`<div class="saved-row">
+                          <input
+                              id="saveName"
+                              class="control"
+                              placeholder="Name, e.g. Cheval - broker, or Recruiter - Bulgarian"
+                              .value=${this._savedSel}
+                              @keydown=${e => {
+                                  if (e.key === 'Enter') this._saveAs();
+                                  if (e.key === 'Escape') this._saveOpen = false;
+                              }}
+                          />
+                          <button class="btn primary" @click=${() => this._saveAs()}>Save</button>
+                      </div>`
+                    : ''
+            }
+            <div class="form-help">
+                ${
+                    this._saveMsg ||
+                    (inUse
+                        ? html`Using "${selected.name}".`
+                        : edited
+                          ? html`Edited since you loaded "${selected.name}". Use Save as... with the same name to update it.`
+                          : selected
+                            ? html`Press Load to switch to "${selected.name}".`
+                            : 'Save the text below under a name, or import a .txt file, then switch between calls with Load.')
+                }
+            </div>
+        `;
     }
 
     _getProfileName(profile) {
@@ -282,13 +424,16 @@ export class AICustomizeView extends LitElement {
                             </div>
                             <div class="form-group vertical">
                                 <label class="form-label">Custom Instructions</label>
+                                ${this._renderSaved()}
                                 <textarea
                                     class="control"
                                     placeholder="Resume details, role requirements, constraints..."
                                     .value=${this._context}
                                     @input=${e => this._saveContext(e.target.value)}
                                 ></textarea>
-                                <div class="form-help">Sent as context at session start. Keep it short.</div>
+                                <div class="form-help">
+                                    Sent as context at session start. Changes save automatically and apply to the next session.
+                                </div>
                             </div>
                             ${this._renderDocs()}
                         </div>
