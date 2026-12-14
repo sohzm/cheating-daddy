@@ -182,22 +182,26 @@ function extraParams(providerId, model) {
 async function readSse(response, onEvent) {
     const decoder = new TextDecoder();
     let pending = '';
+    const handle = line => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) return;
+        const data = trimmed.slice(5).trim();
+        if (!data || data === '[DONE]') return;
+        try {
+            onEvent(JSON.parse(data));
+        } catch {
+            // ignore keep-alive / partial frames
+        }
+    };
     for await (const chunk of response.body) {
         pending += decoder.decode(chunk, { stream: true });
         const lines = pending.split('\n');
         pending = lines.pop() || '';
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith('data:')) continue;
-            const data = trimmed.slice(5).trim();
-            if (!data || data === '[DONE]') continue;
-            try {
-                onEvent(JSON.parse(data));
-            } catch {
-                // ignore keep-alive / partial frames
-            }
-        }
+        lines.forEach(handle);
     }
+    // The last event may arrive without a trailing newline (Gemini does this): without this the answer's end is lost
+    pending += decoder.decode();
+    pending.split('\n').forEach(handle);
 }
 
 function toAnthropicContent(content) {

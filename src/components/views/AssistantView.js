@@ -28,6 +28,76 @@ export class AssistantView extends LitElement {
             color: var(--text-primary);
         }
 
+        /* ── Chat view ── */
+        .response-container.chat {
+            padding: var(--space-sm) var(--space-md) var(--space-md);
+        }
+
+        .chat-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .chat-msg {
+            max-width: 80%;
+            padding: 8px 12px;
+            border-radius: 14px;
+            overflow-wrap: anywhere;
+        }
+
+        .chat-msg.q {
+            align-self: flex-start;
+            margin-top: 6px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-bottom-left-radius: 4px;
+            color: var(--text-secondary);
+            font-size: 0.86em;
+        }
+
+        .chat-msg.a {
+            align-self: flex-end;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-bottom-right-radius: 4px;
+        }
+
+        .chat-msg.a.live {
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        .chat-msg.a > :first-child {
+            margin-top: 0;
+        }
+
+        .chat-msg.a > :last-child {
+            margin-bottom: 0;
+        }
+
+        .chat-who {
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 2px;
+        }
+
+        .chat-wait {
+            color: var(--text-muted);
+            font-style: italic;
+        }
+
+        .chat-empty {
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-muted);
+            font-size: var(--font-size-sm);
+        }
+
         .response-container * {
             user-select: text;
             cursor: text;
@@ -693,6 +763,7 @@ export class AssistantView extends LitElement {
         _translateLanguage: { state: true },
         _requests: { state: true },
         _showRequests: { state: true },
+        _chatView: { state: true },
         _viewRequestId: { state: true },
         _paused: { state: true },
         _latency: { state: true },
@@ -708,6 +779,8 @@ export class AssistantView extends LitElement {
         super();
         this._requests = [];
         this._showRequests = false;
+        // Chat view (questions left, answers right) is the default in Fast mode; the choice is remembered
+        this._chatView = localStorage.getItem('cd.chatView') !== '0';
         this._viewRequestId = null;
         this._paused = false;
         this._latency = null;
@@ -1298,7 +1371,13 @@ export class AssistantView extends LitElement {
 
     updated(changedProperties) {
         super.updated(changedProperties);
-        if (changedProperties.has('responses') || changedProperties.has('currentResponseIndex') || changedProperties.has('_viewRequestId')) {
+        if (
+            changedProperties.has('responses') ||
+            changedProperties.has('currentResponseIndex') ||
+            changedProperties.has('_viewRequestId') ||
+            changedProperties.has('_chatView') ||
+            (this._isChat() && changedProperties.has('_requests'))
+        ) {
             this.updateResponseContent();
         }
         // Following live: a newly streamed answer takes over the main view
@@ -1322,8 +1401,60 @@ export class AssistantView extends LitElement {
         }
     }
 
+    _isChat() {
+        return this.isFast && this._chatView;
+    }
+
+    toggleChatView() {
+        this._chatView = !this._chatView;
+        localStorage.setItem('cd.chatView', this._chatView ? '1' : '0');
+    }
+
+    _escape(text) {
+        return String(text || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    }
+
+    _chatHtml() {
+        const items = this._requests.filter(r => r.question || r.answer);
+        if (!items.length) return '<div class="chat-empty">Questions and answers will appear here as a chat.</div>';
+        const waiting = { waiting: 'Queued...', generating: 'Thinking...', incomplete: 'Stopped before the end' };
+        return `<div class="chat-list">${items
+            .map(r => {
+                const who = { typed: 'You', vision: 'Screen', action: 'Follow-up', followup: 'Follow-up' }[r.kind] || 'Them';
+                const answer = (r.answer || '').replace(/\s*>>>[^\n]*$/, '').trim();
+                let body;
+                if (answer) body = this.renderMarkdown(answer);
+                else if (r.state === 'to_answer') body = `<button class="chip chat-answer" data-answer="${this._escape(r.id)}">Answer</button>`;
+                else body = `<span class="chat-wait">${waiting[r.state] || '...'}</span>`;
+                return `<div class="chat-msg q"><div class="chat-who">${who}</div>${this._escape(r.question)}</div>
+                    <div class="chat-msg a ${r.state === 'generating' ? 'live' : ''}">${body}</div>`;
+            })
+            .join('')}</div>`;
+    }
+
     updateResponseContent() {
         const container = this.shadowRoot.querySelector('#responseContainer');
+        if (container && this._isChat()) {
+            // Stay pinned to the newest message unless the user scrolled up to read
+            const pinned = container.scrollHeight - container.scrollTop - container.clientHeight < 80 || !container.classList.contains('chat');
+            container.classList.add('chat');
+            container.innerHTML = this._chatHtml();
+            this.renderDiagrams(container);
+            if (!container._chatClicks) {
+                container._chatClicks = true;
+                container.addEventListener('click', e => {
+                    const button = e.target.closest?.('[data-answer]');
+                    if (button && this._isChat()) this.answerRequest(button.dataset.answer, e);
+                });
+            }
+            if (pinned) {
+                container.style.scrollBehavior = 'auto';
+                container.scrollTop = container.scrollHeight;
+                container.style.scrollBehavior = '';
+            }
+            return;
+        }
+        if (container) container.classList.remove('chat');
         if (container) {
             const currentResponse = this.getCurrentResponse();
             const renderedResponse = this.renderMarkdown(currentResponse);
@@ -1399,6 +1530,13 @@ export class AssistantView extends LitElement {
                                   @click=${() => this.togglePause()}
                               >
                                   ${this._paused ? '▶ Resume' : '❚❚ Pause'}
+                              </button>
+                              <button
+                                  class="chip ${this._chatView ? 'on' : ''}"
+                                  title="Chat view: questions on the left, answers on the right"
+                                  @click=${() => this.toggleChatView()}
+                              >
+                                  Chat
                               </button>
                               <button class="chip ${this._showRequests ? 'on' : ''}" @click=${() => (this._showRequests = !this._showRequests)}>
                                   Requests${this._requests.length ? ` (${this._requests.length})` : ''}
@@ -1540,7 +1678,7 @@ export class AssistantView extends LitElement {
     }
 
     render() {
-        const hasMultipleResponses = this.responses.length > 1;
+        const hasMultipleResponses = this.responses.length > 1 && !this._isChat();
 
         return html`
             <div class="response-container" id="responseContainer"></div>

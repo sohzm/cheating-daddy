@@ -195,14 +195,15 @@ function buildSystemPrompt() {
 
 /** Splits "answer\n>>> a | b | c" into the visible answer and the follow-up chips. */
 function splitFollowups(text) {
-    const index = text.lastIndexOf(`\n${FOLLOWUP_MARKER}`);
+    // Models sometimes put the marker on the same line as the answer
+    const index = text.lastIndexOf(FOLLOWUP_MARKER);
     if (index === -1) {
         // Hide a marker that is still being streamed
         const partial = text.match(/\n>{1,3}[^\n]*$/);
         return { answer: partial ? text.slice(0, partial.index).trimEnd() : text, followups: [] };
     }
     const followups = text
-        .slice(index + FOLLOWUP_MARKER.length + 1)
+        .slice(index + FOLLOWUP_MARKER.length)
         .split('|')
         .map(s => s.trim().replace(/^[-*]\s*/, ''))
         .filter(s => s && s.length < 60)
