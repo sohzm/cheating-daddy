@@ -34,6 +34,11 @@ export class AICustomizeView extends LitElement {
                 align-items: center;
             }
 
+            .saved-hint {
+                font-size: var(--font-size-xs);
+                color: var(--text-muted);
+            }
+
             .saved-row .saved-select,
             .saved-row input.control {
                 flex: 1;
@@ -126,6 +131,8 @@ export class AICustomizeView extends LitElement {
         _savedSel: { state: true },
         _saveOpen: { state: true },
         _saveMsg: { state: true },
+        _writing: { state: true },
+        _undoText: { state: true },
     };
 
     constructor() {
@@ -141,6 +148,8 @@ export class AICustomizeView extends LitElement {
         this._savedSel = '';
         this._saveOpen = false;
         this._saveMsg = '';
+        this._writing = false;
+        this._undoText = null;
         window.cheatingDaddy?.api
             .invoke('modes:list')
             .then(r => (this._modes = r.success ? r.data : []))
@@ -324,6 +333,42 @@ export class AICustomizeView extends LitElement {
         this._flash(`Imported ${names.map(n => `"${n}"`).join(', ')}. Press Load to use it.`);
     }
 
+    // Turns the pasted job ad (or an uploaded Job description file) into a full instruction set
+    async _writeFromAd() {
+        if (this._writing) return;
+        const current = this._context;
+        const isSavedSet = this._saved.some(item => sameText(item.text, current));
+        const source = isSavedSet ? '' : current;
+        const examples = this._saved.filter(item => !sameText(item.text, source)).sort((a, b) => b.savedAt - a.savedAt);
+        this._writing = true;
+        this._flash('Writing instructions from the job ad...');
+        clearTimeout(this._flashTimer);
+        try {
+            const result = await cheatingDaddy.api.invoke('insights:write-instructions', { source, examples });
+            if (!result.success) throw new Error(result.error);
+            this._undoText = current;
+            await this._saveContext(result.data.text);
+            this._savedSel = '';
+            this._loadedName = '';
+            this._flash(`Written by ${result.data.provider}. Check the [FILL IN] parts, then Save as... to keep it.`);
+            clearTimeout(this._flashTimer);
+        } catch (error) {
+            this._flash(`Could not write instructions: ${String(error.message || error).slice(0, 200)}`);
+        } finally {
+            this._writing = false;
+        }
+    }
+
+    async _undoWrite() {
+        if (this._undoText === null) return;
+        await this._saveContext(this._undoText);
+        this._undoText = null;
+        const current = this._saved.find(item => sameText(item.text, this._context));
+        this._savedSel = current ? current.name : '';
+        this._loadedName = this._savedSel;
+        this._flash('Restored the previous text');
+    }
+
     async _deleteSaved() {
         const name = this._savedSel;
         if (!name || !window.confirm(`Delete the saved set "${name}"? The current instructions stay as they are.`)) return;
@@ -367,6 +412,18 @@ export class AICustomizeView extends LitElement {
                       </div>`
                     : ''
             }
+            <div class="saved-row">
+                <button
+                    class="btn primary"
+                    ?disabled=${this._writing}
+                    title="Paste a job ad below (or add it as a Job description file) and the AI writes the instructions for that call"
+                    @click=${() => this._writeFromAd()}
+                >
+                    ${this._writing ? 'Writing...' : '✨ Write from job ad'}
+                </button>
+                ${this._undoText !== null && !this._writing ? html`<button class="btn" @click=${() => this._undoWrite()}>Undo</button>` : ''}
+                <span class="saved-hint">Paste the job ad in the box below or add it as a Job description file, then press.</span>
+            </div>
             <div class="form-help">
                 ${
                     this._saveMsg ||

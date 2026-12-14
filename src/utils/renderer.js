@@ -1426,6 +1426,7 @@ const API_CHANNELS = new Set([
     'skills:import',
     'insights:context-assistant',
     'insights:role',
+    'insights:write-instructions',
     'insights:company',
     'fast-ask',
     'fast-action',

@@ -3,7 +3,7 @@
 
 const { ipcMain } = require('electron');
 const { listDocuments, getPreferences } = require('../storage');
-const { resolveRole, isProviderReady, streamChat, getProviderKey, PROVIDERS } = require('./providers');
+const { resolveRole, isProviderReady, streamChat, getProviderKey, findFallback, PROVIDERS } = require('./providers');
 
 function textTarget() {
     const target = resolveRole('text');
@@ -54,6 +54,54 @@ async function contextAssistant(messages) {
         text = reply.slice(0, choiceMatch.index).trim();
     }
     return { reply: text, ready, summary: ready ? text.replace(/^\s*CONTEXT READY[:\s]*/i, '').trim() : '', choices };
+}
+
+// ── Instruction writer: job description (+ CV, + earlier instruction sets) -> ready custom instructions ──
+
+const INSTRUCTION_WRITER_PROMPT = `You write "custom instructions" for a live call assistant. During the call the assistant hears the other side and suggests what the user should say.
+From the SOURCE (usually a job ad or notes about the call), the user's CV and the user's earlier instruction sets, write ONE new instruction set for this specific call.
+
+Use exactly these sections, in English, as plain text with "# " headings:
+# CONTEXT - who the user is (name, city), what the call is (company, role, who calls, format if known), the key facts from the source: duties, requirements, what they offer, pay range if given. Say what is unknown (e.g. what the company sells) and that the assistant must not invent it.
+# LANGUAGE - answer in the language the other person speaks; if the source is not in English, say the call is probably in that language and answers must sound natural in it, not translated.
+# MY STORY FOR THIS ROLE - the user's real experience mapped to this role's duties and requirements, strongest match first, with concrete facts and numbers from the CV or earlier sets. Say what to lead with and what to keep low-key if it does not fit this employer.
+# TYPICAL QUESTIONS - how to handle the questions this call will most likely contain (tell me about yourself, why this role, the mandatory requirements, salary, start date, weaknesses), short guidance each. Salary: if the source gives a range, aim for its upper part and never below its bottom; if not, write "[FILL IN: my range]" and say to ask their budget first.
+# HONEST LIMITS - what the user has not done (from the CV and earlier sets); never invent experience, numbers or dates.
+# HOW TO RESPOND - first person, short spoken sentences (max 2-3), most important point first; after every answer one line starting "Ask:" with one short question for the other person in their language; list 5-8 good questions for this call; no buzzwords or flattery.
+
+Rules: every fact, number, employer detail and limit must appear in the inputs - if it is not there, leave it out (do not add staff counts, team sizes, years or achievements the inputs do not state). Never invent company details. Use "[FILL IN: ...]" for anything the user must decide. Write the user's story in first person ("I"), the other sections as instructions. Keep it under 650 words. Output only the instruction set, nothing before or after it.`;
+
+async function writeInstructions({ source, examples }) {
+    const jobDocs = docsOfKind('job_description');
+    const resume = docsOfKind('resume')[0];
+    const parts = [];
+    if (source.trim()) parts.push(`SOURCE (pasted by the user):\n${source.trim().slice(0, 12000)}`);
+    for (const doc of jobDocs.slice(0, 2)) parts.push(`SOURCE (uploaded job description "${doc.name}"):\n${doc.text.slice(0, 8000)}`);
+    if (!parts.length) throw new Error('Paste the job ad into the box, or add it under "Resume, job description and files" as Job description');
+    if (resume) parts.push(`MY CV ("${resume.name}"):\n${resume.text.slice(0, 8000)}`);
+    for (const ex of examples.slice(0, 2))
+        parts.push(`MY EARLIER INSTRUCTION SET "${ex.name}" (for my background and style; its call is a different one):\n${ex.text.slice(0, 5000)}`);
+
+    const messages = [
+        { role: 'system', content: INSTRUCTION_WRITER_PROMPT },
+        { role: 'user', content: parts.join('\n\n=====\n\n') },
+    ];
+    let target = textTarget();
+    const tried = [];
+    for (;;) {
+        try {
+            const text = await streamChat({ ...target, maxTokens: 2500, temperature: 0.2, messages });
+            const clean = text.replace(/^```[a-z]*\s*|\s*```$/g, '').trim();
+            if (!clean) throw new Error('The model returned an empty answer');
+            return { text: clean, provider: `${PROVIDERS[target.providerId]?.label} · ${target.model}` };
+        } catch (error) {
+            // Free tiers hit per-minute limits: try the next configured provider
+            tried.push(target.providerId);
+            const next = error.status === 429 ? findFallback('text', tried) : null;
+            if (!next) throw error;
+            target = next;
+        }
+    }
 }
 
 // ── Role Insight ──
@@ -171,9 +219,20 @@ function setupInsightsIpcHandlers() {
         )
     );
     ipcMain.handle(
+        'insights:write-instructions',
+        wrap(({ source, examples }) =>
+            writeInstructions({
+                source: typeof source === 'string' ? source : '',
+                examples: (Array.isArray(examples) ? examples : [])
+                    .filter(e => e && typeof e.text === 'string')
+                    .map(e => ({ name: String(e.name || '').slice(0, 60), text: e.text })),
+            })
+        )
+    );
+    ipcMain.handle(
         'insights:company',
         wrap(({ company, focus }) => companyResearch(String(company || '').slice(0, 200), String(focus || '').slice(0, 300)))
     );
 }
 
-module.exports = { setupInsightsIpcHandlers, roleInsight, companyResearch, contextAssistant };
+module.exports = { setupInsightsIpcHandlers, roleInsight, companyResearch, contextAssistant, writeInstructions };
