@@ -356,7 +356,7 @@ export class AICustomizeView extends LitElement {
                           <input
                               id="saveName"
                               class="control"
-                              placeholder="Name, e.g. Cheval - broker, or Recruiter - Bulgarian"
+                              placeholder="Name, e.g. Sales call - Acme, or Recruiter - Bulgarian"
                               .value=${this._savedSel}
                               @keydown=${e => {
                                   if (e.key === 'Enter') this._saveAs();
