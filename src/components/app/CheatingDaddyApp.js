@@ -208,10 +208,7 @@ export class CheatingDaddyApp extends LitElement {
         }
 
         .sidebar-brand h1 {
-            background: var(--grad-primary);
-            -webkit-background-clip: text;
-            background-clip: text;
-            color: transparent;
+            color: var(--text-primary);
             font-size: 15px;
             font-weight: 700;
         }
