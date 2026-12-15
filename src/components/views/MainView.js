@@ -976,7 +976,13 @@ export class MainView extends LitElement {
             color: var(--c-violet) !important;
         }
 
+        .pack-picker {
+            border-color: rgba(52, 211, 153, 0.28) !important;
+            background: rgba(52, 211, 153, 0.06) !important;
+        }
+
         .pack-label {
+            color: var(--c-green) !important;
             font-weight: 600;
         }
 
