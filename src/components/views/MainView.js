@@ -731,6 +731,84 @@ export class MainView extends LitElement {
             line-height: 1.4;
         }
 
+        /* ── One Settings menu around all mode sections ── */
+        .settings-group {
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            background: var(--bg-surface);
+            transition: border-color var(--transition);
+        }
+
+        .settings-group:hover,
+        .settings-group[open] {
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .settings-summary {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 16px;
+            cursor: pointer;
+            list-style: none;
+            border-radius: var(--radius-lg);
+            transition: background var(--transition);
+        }
+
+        .settings-summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .settings-summary:hover {
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .settings-summary:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: -2px;
+        }
+
+        .settings-summary .config-summary-text {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .settings-summary .config-summary-description {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .settings-icon {
+            width: 32px;
+            height: 32px;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 9px;
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--text-secondary);
+        }
+
+        .settings-icon svg {
+            width: 18px;
+            height: 18px;
+        }
+
+        .settings-group[open] > .settings-summary .config-chevron {
+            transform: rotate(180deg);
+        }
+
+        .settings-body {
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-md);
+            padding: 4px 12px 12px;
+            border-top: 1px solid var(--border);
+            padding-top: 12px;
+        }
+
         /* ── Polish ── */
 
         .page-title {
@@ -886,6 +964,7 @@ export class MainView extends LitElement {
     `;
 
     static properties = {
+        _settingsOpen: { state: true },
         onStart: { type: Function },
         onExternalLink: { type: Function },
         selectedProfile: { type: String },
@@ -1380,278 +1459,303 @@ export class MainView extends LitElement {
         const usesCustom = inUse.includes('custom');
         const usesOllama = inUse.includes('ollama');
         const textProvider = this._provider(this._pref('textProvider', 'groq'));
+        const autoLabel = { smart: 'Smart answers', question: 'Answers questions', pause: 'Answers every pause', manual: 'Manual answers' }[
+            this._pref('autoAnswerMode', 'smart')
+        ];
+        const fastSummary = `${textProvider?.label || 'Groq'} · ${this._pref('textModel', '') || textProvider?.textModel || ''} · ${autoLabel || 'Smart answers'}`;
 
         return html`
-            <details class="config-section" open>
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">API keys</span>
-                        <span class="config-summary-description">Free keys work: Groq covers transcription, answers and screenshots</span>
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content">
-                    ${inUse.map(id => {
-                        const p = this._provider(id);
-                        if (!p) return '';
-                        if (p.noKey) return html`<div class="form-hint">${p.label}: no key needed.</div>`;
-                        return html`
+            ${this._renderSettingsGroup(
+                fastSummary,
+                html`
+                    <details class="config-section" open>
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">API keys</span>
+                                <span class="config-summary-description">Free keys work: Groq covers transcription, answers and screenshots</span>
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content">
+                            ${inUse.map(id => {
+                                const p = this._provider(id);
+                                if (!p) return '';
+                                if (p.noKey) return html`<div class="form-hint">${p.label}: no key needed.</div>`;
+                                return html`
+                                    <div class="form-group">
+                                        <label class="form-label">${p.label} key</label>
+                                        <input
+                                            type="password"
+                                            placeholder=${id === 'custom' ? 'Optional' : 'Required'}
+                                            .value=${this._providerKeys[id] || ''}
+                                            class=${this._keyError && !this._providerKeys[id] && id !== 'custom' ? 'error' : ''}
+                                            @input=${e => this._saveProviderKey(id, e.target.value.trim())}
+                                        />
+                                        <div class="form-hint">
+                                            ${p.keyUrl ? html`<span class="link" @click=${() => this.onExternalLink(p.keyUrl)}>Get ${p.free ? 'a free ' : 'a '}key</span> · ` : ''}
+                                            Several keys separated by commas rotate when one hits its limit.
+                                        </div>
+                                    </div>
+                                `;
+                            })}
+                            ${
+                                usesCustom
+                                    ? html`<div class="form-group">
+                                          <label class="form-label">Custom base URL</label>
+                                          <input
+                                              type="text"
+                                              placeholder="http://localhost:1234/v1"
+                                              .value=${this._pref('customBaseUrl', '')}
+                                              @change=${e => this._setPref('customBaseUrl', e.target.value.trim())}
+                                          />
+                                          <div class="form-hint">Any OpenAI-compatible server: LM Studio, vLLM, LiteLLM, Together, DeepSeek...</div>
+                                      </div>`
+                                    : ''
+                            }
+                            ${
+                                usesOllama
+                                    ? html`<div class="form-group">
+                                          <label class="form-label">Ollama URL</label>
+                                          <input
+                                              type="text"
+                                              placeholder="http://127.0.0.1:11434/v1"
+                                              .value=${this._pref('ollamaBaseUrl', '')}
+                                              @change=${e => this._setPref('ollamaBaseUrl', e.target.value.trim())}
+                                          />
+                                      </div>`
+                                    : ''
+                            }
+                        </div>
+                    </details>
+
+                    <details class="config-section">
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">Answers</span>
+                                <span class="config-summary-description"
+                                    >${textProvider ? textProvider.label : 'Provider'} ·
+                                    ${this._pref('textModel', '') || textProvider?.textModel || ''}</span
+                                >
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content config-grid">
                             <div class="form-group">
-                                <label class="form-label">${p.label} key</label>
-                                <input
-                                    type="password"
-                                    placeholder=${id === 'custom' ? 'Optional' : 'Required'}
-                                    .value=${this._providerKeys[id] || ''}
-                                    class=${this._keyError && !this._providerKeys[id] && id !== 'custom' ? 'error' : ''}
-                                    @input=${e => this._saveProviderKey(id, e.target.value.trim())}
-                                />
-                                <div class="form-hint">
-                                    ${p.keyUrl ? html`<span class="link" @click=${() => this.onExternalLink(p.keyUrl)}>Get ${p.free ? 'a free ' : 'a '}key</span> · ` : ''}
-                                    Several keys separated by commas rotate when one hits its limit.
-                                </div>
+                                <label class="form-label">Provider</label>
+                                ${this._renderProviderSelect('textProvider')}
                             </div>
-                        `;
-                    })}
-                    ${
-                        usesCustom
-                            ? html`<div class="form-group">
-                                  <label class="form-label">Custom base URL</label>
-                                  <input
-                                      type="text"
-                                      placeholder="http://localhost:1234/v1"
-                                      .value=${this._pref('customBaseUrl', '')}
-                                      @change=${e => this._setPref('customBaseUrl', e.target.value.trim())}
-                                  />
-                                  <div class="form-hint">Any OpenAI-compatible server: LM Studio, vLLM, LiteLLM, Together, DeepSeek...</div>
-                              </div>`
-                            : ''
-                    }
-                    ${
-                        usesOllama
-                            ? html`<div class="form-group">
-                                  <label class="form-label">Ollama URL</label>
-                                  <input
-                                      type="text"
-                                      placeholder="http://127.0.0.1:11434/v1"
-                                      .value=${this._pref('ollamaBaseUrl', '')}
-                                      @change=${e => this._setPref('ollamaBaseUrl', e.target.value.trim())}
-                                  />
-                              </div>`
-                            : ''
-                    }
-                </div>
-            </details>
+                            <div class="form-group">
+                                <label class="form-label">Model</label>
+                                ${this._renderModelInput('textProvider', 'textModel', 'textModel')}
+                            </div>
+                        </div>
+                    </details>
 
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">Answers</span>
-                        <span class="config-summary-description"
-                            >${textProvider ? textProvider.label : 'Provider'} · ${this._pref('textModel', '') || textProvider?.textModel || ''}</span
-                        >
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content config-grid">
-                    <div class="form-group">
-                        <label class="form-label">Provider</label>
-                        ${this._renderProviderSelect('textProvider')}
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Model</label>
-                        ${this._renderModelInput('textProvider', 'textModel', 'textModel')}
-                    </div>
-                </div>
-            </details>
+                    <details class="config-section">
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">Screenshots & transcription</span>
+                                <span class="config-summary-description">Vision model and speech-to-text</span>
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content config-grid">
+                            <div class="form-group">
+                                <label class="form-label">Vision provider</label>
+                                ${this._renderProviderSelect('visionProvider', { visionOnly: true })}
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Vision model</label>
+                                ${this._renderModelInput('visionProvider', 'visionModel', 'visionModel')}
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Speech-to-text provider</label>
+                                ${this._renderProviderSelect('sttProvider', { sttOnly: true })}
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Speech-to-text model</label>
+                                ${this._renderModelInput('sttProvider', 'sttModel', 'sttModel')}
+                            </div>
+                        </div>
+                    </details>
 
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">Screenshots & transcription</span>
-                        <span class="config-summary-description">Vision model and speech-to-text</span>
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content config-grid">
-                    <div class="form-group">
-                        <label class="form-label">Vision provider</label>
-                        ${this._renderProviderSelect('visionProvider', { visionOnly: true })}
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Vision model</label>
-                        ${this._renderModelInput('visionProvider', 'visionModel', 'visionModel')}
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Speech-to-text provider</label>
-                        ${this._renderProviderSelect('sttProvider', { sttOnly: true })}
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Speech-to-text model</label>
-                        ${this._renderModelInput('sttProvider', 'sttModel', 'sttModel')}
-                    </div>
-                </div>
-            </details>
+                    <details class="config-section">
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">Answer style</span>
+                                <span class="config-summary-description">Length, tone, vocabulary, follow-up suggestions</span>
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content config-grid">
+                            ${this._renderPrefSelect('answerLength', 'Length', 'medium', [
+                                ['short', 'Short (1-2 sentences)'],
+                                ['medium', 'Medium'],
+                                ['long', 'Detailed'],
+                            ])}
+                            ${this._renderPrefSelect('answerStyle', 'Format', 'auto', [
+                                ['auto', 'Automatic'],
+                                ['natural', 'Natural spoken sentences'],
+                                ['structured', 'Structured steps / bullets'],
+                            ])}
+                            ${this._renderPrefSelect('vocabLevel', 'Vocabulary', 'default', [
+                                ['default', 'Default'],
+                                ['simple', 'Simple (B1)'],
+                                ['intermediate', 'Professional (B2)'],
+                                ['advanced', 'Advanced (C1)'],
+                            ])}
+                            ${this._renderPrefSelect('sttLanguageMode', 'Spoken language', 'session', [
+                                ['session', 'Use the session language'],
+                                ['auto', 'Detect automatically (mixed languages)'],
+                            ])}
+                            <label class="config-checkbox">
+                                <input
+                                    type="checkbox"
+                                    .checked=${this._pref('humanPersona', true) !== false}
+                                    @change=${e => this._setPref('humanPersona', e.target.checked)}
+                                />
+                                <span class="config-checkbox-text">
+                                    <span class="config-summary-title">Sound human</span>
+                                    <span class="config-summary-description">No chatbot phrases, first person, contractions</span>
+                                </span>
+                            </label>
+                            <label class="config-checkbox">
+                                <input
+                                    type="checkbox"
+                                    .checked=${this._pref('suggestFollowups', true) !== false}
+                                    @change=${e => this._setPref('suggestFollowups', e.target.checked)}
+                                />
+                                <span class="config-checkbox-text">
+                                    <span class="config-summary-title">Suggest follow-up questions</span>
+                                    <span class="config-summary-description">One-click follow-ups under each answer</span>
+                                </span>
+                            </label>
+                            <div class="form-group">
+                                <label class="form-label">Screenshot instruction</label>
+                                <input
+                                    type="text"
+                                    placeholder="Default: help me with what is on the screen"
+                                    .value=${this._pref('screenshotPrompt', '')}
+                                    @change=${e => this._setPref('screenshotPrompt', e.target.value.trim())}
+                                />
+                            </div>
+                            ${this._renderPrefSelect('embeddingProvider', 'Memory search', 'local', [
+                                ['local', 'Keyword search on this computer (offline)'],
+                                ['gemini', 'Gemini embeddings (free key)'],
+                                ['openai', 'OpenAI embeddings'],
+                                ['ollama', 'Ollama embeddings (local)'],
+                                ['custom', 'Custom endpoint embeddings'],
+                            ])}
+                            <div class="form-hint">Used by "Ask your past sessions" and the overlay's long-term memory.</div>
+                        </div>
+                    </details>
 
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">Answer style</span>
-                        <span class="config-summary-description">Length, tone, vocabulary, follow-up suggestions</span>
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content config-grid">
-                    ${this._renderPrefSelect('answerLength', 'Length', 'medium', [
-                        ['short', 'Short (1-2 sentences)'],
-                        ['medium', 'Medium'],
-                        ['long', 'Detailed'],
-                    ])}
-                    ${this._renderPrefSelect('answerStyle', 'Format', 'auto', [
-                        ['auto', 'Automatic'],
-                        ['natural', 'Natural spoken sentences'],
-                        ['structured', 'Structured steps / bullets'],
-                    ])}
-                    ${this._renderPrefSelect('vocabLevel', 'Vocabulary', 'default', [
-                        ['default', 'Default'],
-                        ['simple', 'Simple (B1)'],
-                        ['intermediate', 'Professional (B2)'],
-                        ['advanced', 'Advanced (C1)'],
-                    ])}
-                    ${this._renderPrefSelect('sttLanguageMode', 'Spoken language', 'session', [
-                        ['session', 'Use the session language'],
-                        ['auto', 'Detect automatically (mixed languages)'],
-                    ])}
-                    <label class="config-checkbox">
-                        <input
-                            type="checkbox"
-                            .checked=${this._pref('humanPersona', true) !== false}
-                            @change=${e => this._setPref('humanPersona', e.target.checked)}
-                        />
-                        <span class="config-checkbox-text">
-                            <span class="config-summary-title">Sound human</span>
-                            <span class="config-summary-description">No chatbot phrases, first person, contractions</span>
-                        </span>
-                    </label>
-                    <label class="config-checkbox">
-                        <input
-                            type="checkbox"
-                            .checked=${this._pref('suggestFollowups', true) !== false}
-                            @change=${e => this._setPref('suggestFollowups', e.target.checked)}
-                        />
-                        <span class="config-checkbox-text">
-                            <span class="config-summary-title">Suggest follow-up questions</span>
-                            <span class="config-summary-description">One-click follow-ups under each answer</span>
-                        </span>
-                    </label>
-                    <div class="form-group">
-                        <label class="form-label">Screenshot instruction</label>
-                        <input
-                            type="text"
-                            placeholder="Default: help me with what is on the screen"
-                            .value=${this._pref('screenshotPrompt', '')}
-                            @change=${e => this._setPref('screenshotPrompt', e.target.value.trim())}
-                        />
-                    </div>
-                    ${this._renderPrefSelect('embeddingProvider', 'Memory search', 'local', [
-                        ['local', 'Keyword search on this computer (offline)'],
-                        ['gemini', 'Gemini embeddings (free key)'],
-                        ['openai', 'OpenAI embeddings'],
-                        ['ollama', 'Ollama embeddings (local)'],
-                        ['custom', 'Custom endpoint embeddings'],
-                    ])}
-                    <div class="form-hint">Used by "Ask your past sessions" and the overlay's long-term memory.</div>
-                </div>
-            </details>
-
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">Behavior</span>
-                        <span class="config-summary-description">Auto-answer, pacing, screen monitor, notes</span>
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content config-grid">
-                    <div class="form-group">
-                        <label class="form-label">Auto-answer</label>
-                        <select .value=${this._pref('autoAnswerMode', 'smart')} @change=${e => this._setPref('autoAnswerMode', e.target.value)}>
-                            <option value="smart" ?selected=${this._pref('autoAnswerMode', 'smart') === 'smart'}>
-                                Smart (AI decides when to answer)
-                            </option>
-                            <option value="question" ?selected=${this._pref('autoAnswerMode') === 'question'}>When a question is detected</option>
-                            <option value="pause" ?selected=${this._pref('autoAnswerMode') === 'pause'}>After every pause</option>
-                            <option value="manual" ?selected=${this._pref('autoAnswerMode') === 'manual'}>Only when I press Answer</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Pace</label>
-                        <select .value=${this._pref('responsePace', 'balanced')} @change=${e => this._setPref('responsePace', e.target.value)}>
-                            <option value="instant" ?selected=${this._pref('responsePace') === 'instant'}>
-                                Instant (fastest, may answer half-questions)
-                            </option>
-                            <option value="fast" ?selected=${this._pref('responsePace') === 'fast'}>Fast (answers sooner, may cut people off)</option>
-                            <option value="balanced" ?selected=${this._pref('responsePace', 'balanced') === 'balanced'}>Balanced</option>
-                            <option value="relaxed" ?selected=${this._pref('responsePace') === 'relaxed'}>Relaxed (waits for long pauses)</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Screen monitor</label>
-                        <select
-                            .value=${String(this._pref('autoScreenshotInterval', 'off'))}
-                            @change=${e => this._setPref('autoScreenshotInterval', e.target.value)}
-                        >
-                            ${[
-                                ['off', 'Off (manual screenshots only)'],
-                                ['15', 'Every 15 s'],
-                                ['30', 'Every 30 s'],
-                                ['60', 'Every minute'],
-                                ['120', 'Every 2 minutes'],
-                                ['300', 'Every 5 minutes'],
-                            ].map(
-                                ([v, l]) =>
-                                    html`<option value=${v} ?selected=${String(this._pref('autoScreenshotInterval', 'off')) === v}>${l}</option>`
-                            )}
-                        </select>
-                        <div class="form-hint">Only sends when the screen changed, and only answers if it sees a question.</div>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Translate button language</label>
-                        <input
-                            type="text"
-                            placeholder="e.g. Bulgarian (empty = hide button)"
-                            .value=${this._pref('translateLanguage', '')}
-                            @change=${e => this._setPref('translateLanguage', e.target.value.trim())}
-                        />
-                    </div>
-                    <label class="config-checkbox">
-                        <input
-                            type="checkbox"
-                            .checked=${this._pref('autoNotes', true) !== false}
-                            @change=${e => this._setPref('autoNotes', e.target.checked)}
-                        />
-                        <span class="config-checkbox-text">
-                            <span class="config-summary-title">Write notes after each session</span>
-                            <span class="config-summary-description">Summary, questions asked, action items, follow-up email (see History)</span>
-                        </span>
-                    </label>
-                    <label class="config-checkbox">
-                        <input
-                            type="checkbox"
-                            .checked=${this._pref('hideFromTaskbar', true) !== false}
-                            @change=${e => this._setPref('hideFromTaskbar', e.target.checked)}
-                        />
-                        <span class="config-checkbox-text">
-                            <span class="config-summary-title">Hide from taskbar</span>
-                            <span class="config-summary-description">Windows only</span>
-                        </span>
-                    </label>
-                    <div class="config-note">
-                        To label your own voice as "You", set Audio mode to "Speaker + Mic" in Settings. Upload your resume and the job description in
-                        AI Customization.
-                    </div>
-                </div>
-            </details>
-
+                    <details class="config-section">
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">Behavior</span>
+                                <span class="config-summary-description">Auto-answer, pacing, screen monitor, notes</span>
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content config-grid">
+                            <div class="form-group">
+                                <label class="form-label">Auto-answer</label>
+                                <select
+                                    .value=${this._pref('autoAnswerMode', 'smart')}
+                                    @change=${e => this._setPref('autoAnswerMode', e.target.value)}
+                                >
+                                    <option value="smart" ?selected=${this._pref('autoAnswerMode', 'smart') === 'smart'}>
+                                        Smart (AI decides when to answer)
+                                    </option>
+                                    <option value="question" ?selected=${this._pref('autoAnswerMode') === 'question'}>
+                                        When a question is detected
+                                    </option>
+                                    <option value="pause" ?selected=${this._pref('autoAnswerMode') === 'pause'}>After every pause</option>
+                                    <option value="manual" ?selected=${this._pref('autoAnswerMode') === 'manual'}>Only when I press Answer</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Pace</label>
+                                <select
+                                    .value=${this._pref('responsePace', 'balanced')}
+                                    @change=${e => this._setPref('responsePace', e.target.value)}
+                                >
+                                    <option value="instant" ?selected=${this._pref('responsePace') === 'instant'}>
+                                        Instant (fastest, may answer half-questions)
+                                    </option>
+                                    <option value="fast" ?selected=${this._pref('responsePace') === 'fast'}>
+                                        Fast (answers sooner, may cut people off)
+                                    </option>
+                                    <option value="balanced" ?selected=${this._pref('responsePace', 'balanced') === 'balanced'}>Balanced</option>
+                                    <option value="relaxed" ?selected=${this._pref('responsePace') === 'relaxed'}>
+                                        Relaxed (waits for long pauses)
+                                    </option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Screen monitor</label>
+                                <select
+                                    .value=${String(this._pref('autoScreenshotInterval', 'off'))}
+                                    @change=${e => this._setPref('autoScreenshotInterval', e.target.value)}
+                                >
+                                    ${[
+                                        ['off', 'Off (manual screenshots only)'],
+                                        ['15', 'Every 15 s'],
+                                        ['30', 'Every 30 s'],
+                                        ['60', 'Every minute'],
+                                        ['120', 'Every 2 minutes'],
+                                        ['300', 'Every 5 minutes'],
+                                    ].map(
+                                        ([v, l]) =>
+                                            html`<option value=${v} ?selected=${String(this._pref('autoScreenshotInterval', 'off')) === v}>
+                                                ${l}
+                                            </option>`
+                                    )}
+                                </select>
+                                <div class="form-hint">Only sends when the screen changed, and only answers if it sees a question.</div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Translate button language</label>
+                                <input
+                                    type="text"
+                                    placeholder="e.g. Bulgarian (empty = hide button)"
+                                    .value=${this._pref('translateLanguage', '')}
+                                    @change=${e => this._setPref('translateLanguage', e.target.value.trim())}
+                                />
+                            </div>
+                            <label class="config-checkbox">
+                                <input
+                                    type="checkbox"
+                                    .checked=${this._pref('autoNotes', true) !== false}
+                                    @change=${e => this._setPref('autoNotes', e.target.checked)}
+                                />
+                                <span class="config-checkbox-text">
+                                    <span class="config-summary-title">Write notes after each session</span>
+                                    <span class="config-summary-description"
+                                        >Summary, questions asked, action items, follow-up email (see History)</span
+                                    >
+                                </span>
+                            </label>
+                            <label class="config-checkbox">
+                                <input
+                                    type="checkbox"
+                                    .checked=${this._pref('hideFromTaskbar', true) !== false}
+                                    @change=${e => this._setPref('hideFromTaskbar', e.target.checked)}
+                                />
+                                <span class="config-checkbox-text">
+                                    <span class="config-summary-title">Hide from taskbar</span>
+                                    <span class="config-summary-description">Windows only</span>
+                                </span>
+                            </label>
+                            <div class="config-note">
+                                To label your own voice as "You", set Audio mode to "Speaker + Mic" in Settings. Upload your resume and the job
+                                description in AI Customization.
+                            </div>
+                        </div>
+                    </details>
+                `
+            )}
             ${this._startError ? html`<div class="start-error">${this._startError}</div>` : ''} ${this._renderStartButton()} ${this._renderDivider()}
 
             <div class="mode-links">
@@ -1672,6 +1776,29 @@ export class MainView extends LitElement {
     }
 
     // ── Render helpers ──
+
+    /** All mode settings live in one menu that starts closed, so Home shows little more than Start Session. */
+    _renderSettingsGroup(summary, content) {
+        return html`
+            <details class="settings-group" ?open=${this._settingsOpen} @toggle=${e => (this._settingsOpen = e.target.open)}>
+                <summary class="settings-summary">
+                    <span class="settings-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+                            <circle cx="16" cy="7" r="2" />
+                            <circle cx="10" cy="17" r="2" />
+                        </svg>
+                    </span>
+                    <span class="config-summary-text">
+                        <span class="config-summary-title">Settings</span>
+                        <span class="config-summary-description">${summary}</span>
+                    </span>
+                    ${this._renderConfigChevron()}
+                </summary>
+                <div class="settings-body">${content}</div>
+            </details>
+        `;
+    }
 
     _renderStartButton() {
         const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
@@ -1782,81 +1909,90 @@ export class MainView extends LitElement {
 
     _renderByokMode() {
         return html`
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">Transcription</span>
-                        <span class="config-summary-description">Gemini Live connection</span>
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content">
-                    <div class="form-group">
-                        <label class="form-label">Gemini API Key</label>
-                        <input
-                            type="password"
-                            placeholder="Required"
-                            .value=${this._geminiKey}
-                            @input=${e => this._saveGeminiKey(e.target.value)}
-                            class=${this._keyError ? 'error' : ''}
-                        />
-                        <div class="form-hint">
-                            <span class="link" @click=${() => this.onExternalLink('https://aistudio.google.com/apikey')}>Get Gemini key</span>
+            ${this._renderSettingsGroup(
+                'Gemini Live: API key, model and search',
+                html`
+                    <details class="config-section">
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">Transcription</span>
+                                <span class="config-summary-description">Gemini Live connection</span>
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content">
+                            <div class="form-group">
+                                <label class="form-label">Gemini API Key</label>
+                                <input
+                                    type="password"
+                                    placeholder="Required"
+                                    .value=${this._geminiKey}
+                                    @input=${e => this._saveGeminiKey(e.target.value)}
+                                    class=${this._keyError ? 'error' : ''}
+                                />
+                                <div class="form-hint">
+                                    <span class="link" @click=${() => this.onExternalLink('https://aistudio.google.com/apikey')}>Get Gemini key</span>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Gemini Live Model</label>
+                                <input type="text" .value=${this._geminiLiveModel} @input=${e => this._saveGeminiLiveModel(e.target.value)} />
+                            </div>
                         </div>
-                    </div>
+                    </details>
 
-                    <div class="form-group">
-                        <label class="form-label">Gemini Live Model</label>
-                        <input type="text" .value=${this._geminiLiveModel} @input=${e => this._saveGeminiLiveModel(e.target.value)} />
-                    </div>
-                </div>
-            </details>
+                    <details class="config-section">
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">AI responses</span>
+                                <span class="config-summary-description">Groq key and response model</span>
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content">
+                            <div class="form-group">
+                                <label class="form-label">Groq API Key</label>
+                                <input
+                                    type="password"
+                                    placeholder="Optional"
+                                    .value=${this._groqKey}
+                                    @input=${e => this._saveGroqKey(e.target.value)}
+                                />
+                                <div class="form-hint">
+                                    <span class="link" @click=${() => this.onExternalLink('https://console.groq.com/keys')}>Get Groq key</span>
+                                </div>
+                            </div>
 
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">AI responses</span>
-                        <span class="config-summary-description">Groq key and response model</span>
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content">
-                    <div class="form-group">
-                        <label class="form-label">Groq API Key</label>
-                        <input type="password" placeholder="Optional" .value=${this._groqKey} @input=${e => this._saveGroqKey(e.target.value)} />
-                        <div class="form-hint">
-                            <span class="link" @click=${() => this.onExternalLink('https://console.groq.com/keys')}>Get Groq key</span>
+                            <div class="form-group">
+                                <label class="form-label">Groq Model</label>
+                                <input type="text" .value=${this._groqModel} @input=${e => this._saveGroqModel(e.target.value)} />
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Groq Image Model</label>
+                                <input type="text" .value=${this._groqImageModel} @input=${e => this._saveGroqImageModel(e.target.value)} />
+                            </div>
+
+                            <label class="config-checkbox">
+                                <input
+                                    type="checkbox"
+                                    .checked=${this._disableGroqThinking}
+                                    @change=${e => this._saveDisableGroqThinking(e.target.checked)}
+                                />
+                                <span class="config-checkbox-text">
+                                    <span class="config-summary-title">Disable thinking</span>
+                                    <span class="config-summary-description">Faster responses with less internal reasoning</span>
+                                </span>
+                            </label>
+
+                            <div class="config-note">
+                                If the Groq API key is empty, Gemini Live is used for answers instead. Its answer quality may be lower.
+                            </div>
                         </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label">Groq Model</label>
-                        <input type="text" .value=${this._groqModel} @input=${e => this._saveGroqModel(e.target.value)} />
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label">Groq Image Model</label>
-                        <input type="text" .value=${this._groqImageModel} @input=${e => this._saveGroqImageModel(e.target.value)} />
-                    </div>
-
-                    <label class="config-checkbox">
-                        <input
-                            type="checkbox"
-                            .checked=${this._disableGroqThinking}
-                            @change=${e => this._saveDisableGroqThinking(e.target.checked)}
-                        />
-                        <span class="config-checkbox-text">
-                            <span class="config-summary-title">Disable thinking</span>
-                            <span class="config-summary-description">Faster responses with less internal reasoning</span>
-                        </span>
-                    </label>
-
-                    <div class="config-note">
-                        If the Groq API key is empty, Gemini Live is used for answers instead. Its answer quality may be lower.
-                    </div>
-                </div>
-            </details>
-
+                    </details>
+                `
+            )}
             ${this._renderStartButton()} ${this._renderDivider()}
 
             <!-- Cloud promo intentionally removed from the active UI. -->
@@ -1872,65 +2008,73 @@ export class MainView extends LitElement {
 
     _renderLocalMode() {
         return html`
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">Language model</span>
-                        <span class="config-summary-description">Local GGUF model</span>
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content">
-                    <div class="form-group">
-                        <label class="form-label">Model</label>
-                        <select
-                            .value=${this._useCustomLocalLlmModel ? 'custom' : this._localLlmModel}
-                            @change=${event => this._selectLocalLlmModel(event.target.value)}
-                        >
-                            ${LOCAL_LLM_PRESETS.map(preset => html`<option value=${preset.value}>${preset.label}</option>`)}
-                            <option value="custom">Custom Hugging Face model or local GGUF…</option>
-                        </select>
-                        ${
-                            this._useCustomLocalLlmModel
-                                ? html`
-                                      <input
-                                          type="text"
-                                          placeholder="owner/repository:quant or /absolute/model.gguf"
-                                          .value=${this._localLlmModel}
-                                          @input=${event => this._saveLocalLlmModel(event.target.value)}
-                                      />
-                                  `
-                                : ''
-                        }
-                        <div class="form-hint">Sizes include the vision model. Q4 uses less memory; Q8 preserves more quality.</div>
-                    </div>
-                </div>
-            </details>
-
-            <details class="config-section">
-                <summary class="config-summary">
-                    <span class="config-summary-text">
-                        <span class="config-summary-title">Transcription</span>
-                        <span class="config-summary-description">Whisper speech-to-text model</span>
-                    </span>
-                    ${this._renderConfigChevron()}
-                </summary>
-                <div class="config-content">
-                    <div class="form-group">
-                        <div class="whisper-label-row">
-                            <label class="form-label">Whisper Model</label>
-                            ${this.whisperDownloading ? html`<div class="whisper-spinner"></div>` : ''}
+            ${this._renderSettingsGroup(
+                'Local language and transcription models',
+                html`
+                    <details class="config-section">
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">Language model</span>
+                                <span class="config-summary-description">Local GGUF model</span>
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content">
+                            <div class="form-group">
+                                <label class="form-label">Model</label>
+                                <select
+                                    .value=${this._useCustomLocalLlmModel ? 'custom' : this._localLlmModel}
+                                    @change=${event => this._selectLocalLlmModel(event.target.value)}
+                                >
+                                    ${LOCAL_LLM_PRESETS.map(preset => html`<option value=${preset.value}>${preset.label}</option>`)}
+                                    <option value="custom">Custom Hugging Face model or local GGUF…</option>
+                                </select>
+                                ${
+                                    this._useCustomLocalLlmModel
+                                        ? html`
+                                              <input
+                                                  type="text"
+                                                  placeholder="owner/repository:quant or /absolute/model.gguf"
+                                                  .value=${this._localLlmModel}
+                                                  @input=${event => this._saveLocalLlmModel(event.target.value)}
+                                              />
+                                          `
+                                        : ''
+                                }
+                                <div class="form-hint">Sizes include the vision model. Q4 uses less memory; Q8 preserves more quality.</div>
+                            </div>
                         </div>
-                        <select .value=${this._whisperModel} @change=${e => this._saveWhisperModel(e.target.value)}>
-                            <option value="tiny.en" ?selected=${this._whisperModel === 'tiny.en'}>Tiny English (75 MB, fastest)</option>
-                            <option value="base.en" ?selected=${this._whisperModel === 'base.en'}>Base English (142 MB)</option>
-                            <option value="small.en" ?selected=${this._whisperModel === 'small.en'}>Small English (466 MB, most accurate)</option>
-                        </select>
-                        <div class="form-hint">${this.whisperDownloading ? 'Downloading model...' : 'Downloaded automatically on first use'}</div>
-                    </div>
-                </div>
-            </details>
+                    </details>
 
+                    <details class="config-section">
+                        <summary class="config-summary">
+                            <span class="config-summary-text">
+                                <span class="config-summary-title">Transcription</span>
+                                <span class="config-summary-description">Whisper speech-to-text model</span>
+                            </span>
+                            ${this._renderConfigChevron()}
+                        </summary>
+                        <div class="config-content">
+                            <div class="form-group">
+                                <div class="whisper-label-row">
+                                    <label class="form-label">Whisper Model</label>
+                                    ${this.whisperDownloading ? html`<div class="whisper-spinner"></div>` : ''}
+                                </div>
+                                <select .value=${this._whisperModel} @change=${e => this._saveWhisperModel(e.target.value)}>
+                                    <option value="tiny.en" ?selected=${this._whisperModel === 'tiny.en'}>Tiny English (75 MB, fastest)</option>
+                                    <option value="base.en" ?selected=${this._whisperModel === 'base.en'}>Base English (142 MB)</option>
+                                    <option value="small.en" ?selected=${this._whisperModel === 'small.en'}>
+                                        Small English (466 MB, most accurate)
+                                    </option>
+                                </select>
+                                <div class="form-hint">
+                                    ${this.whisperDownloading ? 'Downloading model...' : 'Downloaded automatically on first use'}
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                `
+            )}
             ${this._renderStartButton()} ${this._renderDivider()}
 
             <!-- Cloud promo intentionally removed from the active UI. -->
