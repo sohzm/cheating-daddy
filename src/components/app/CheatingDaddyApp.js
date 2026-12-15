@@ -64,39 +64,47 @@ export class CheatingDaddyApp extends LitElement {
             display: none;
         }
 
-        .traffic-lights {
+        /* Window buttons, Windows style, on the right */
+        .window-controls {
             display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 0 var(--space-md);
+            align-items: stretch;
             height: 100%;
             -webkit-app-region: no-drag;
         }
 
-        .traffic-light {
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
+        .win-btn {
+            width: 46px;
+            height: 100%;
             border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
             cursor: pointer;
             padding: 0;
-            transition: opacity 0.15s ease;
+            transition:
+                background 0.12s ease,
+                color 0.12s ease;
         }
 
-        .traffic-light:hover {
-            opacity: 0.8;
+        .win-btn svg {
+            width: 10px;
+            height: 10px;
         }
 
-        .traffic-light.close {
-            background: #ff5f57;
+        .win-btn:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-primary);
         }
 
-        .traffic-light.minimize {
-            background: #febc2e;
+        .win-btn.close:hover {
+            background: #c42b1c;
+            color: #fff;
         }
 
-        .traffic-light.maximize {
-            background: #28c840;
+        .window-controls .win-btn.close {
+            border-top-right-radius: 9px;
         }
 
         .sidebar {
@@ -613,6 +621,13 @@ export class CheatingDaddyApp extends LitElement {
         }
     }
 
+    async _handleMaximize() {
+        if (window.require) {
+            const { ipcRenderer } = window.require('electron');
+            await ipcRenderer.invoke('window-maximize-toggle');
+        }
+    }
+
     async handleHideToggle() {
         if (window.require) {
             const { ipcRenderer } = window.require('electron');
@@ -1046,12 +1061,20 @@ export class CheatingDaddyApp extends LitElement {
         return html`
             <div class="app-shell">
                 <div class="top-drag-bar ${isLive ? 'hidden' : ''}">
-                    <div class="traffic-lights">
-                        <button class="traffic-light close" @click=${() => this.handleClose()} title="Close"></button>
-                        <button class="traffic-light minimize" @click=${() => this._handleMinimize()} title="Minimize"></button>
-                        <button class="traffic-light maximize" title="Maximize"></button>
-                    </div>
                     <div class="drag-region"></div>
+                    <div class="window-controls">
+                        <button class="win-btn" @click=${() => this._handleMinimize()} title="Minimize">
+                            <svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1" /></svg>
+                        </button>
+                        <button class="win-btn" @click=${() => this._handleMaximize()} title="Maximize">
+                            <svg viewBox="0 0 10 10">
+                                <rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1" />
+                            </svg>
+                        </button>
+                        <button class="win-btn close" @click=${() => this.handleClose()} title="Close">
+                            <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1" /></svg>
+                        </button>
+                    </div>
                 </div>
                 ${this.renderSidebar()}
                 <div class="content">
