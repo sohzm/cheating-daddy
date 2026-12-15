@@ -1,0 +1,26 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gemini-image-model]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run make -- --platform=win32 --arch=x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cheating-daddy-windows
+          path: out/make/**/*

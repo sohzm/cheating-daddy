@@ -12,6 +12,7 @@ const DEFAULT_CONFIG = {
     geminiLiveModel: 'gemini-3.1-flash-live-preview',
     groqModel: 'qwen/qwen3.6-27b',
     groqImageModel: 'qwen/qwen3.6-27b',
+    geminiImageModel: 'gemini-3.8-flash',
     disableGroqThinking: true,
 };
 
@@ -357,17 +358,8 @@ function incrementCharUsage(provider, model, charCount) {
 }
 
 function getAvailableModel() {
-    const todayLimits = getTodayLimits();
-
-    // RPD limits: flash = 20, flash-lite = 20
-    // After both exhausted, fall back to flash (for paid API users)
-    if (todayLimits.flash.count < 20) {
-        return 'gemini-2.5-flash';
-    } else if (todayLimits.flashLite.count < 20) {
-        return 'gemini-2.5-flash-lite';
-    }
-
-    return 'gemini-2.5-flash'; // Default to flash for paid API users
+    // Screenshot model for Gemini (no Groq key). Configurable in the UI.
+    return getConfig().geminiImageModel || DEFAULT_CONFIG.geminiImageModel;
 }
 
 function getModelForToday() {

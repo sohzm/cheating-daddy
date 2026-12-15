@@ -699,6 +699,7 @@ export class MainView extends LitElement {
         _groqKey: { state: true },
         _openaiKey: { state: true },
         _geminiLiveModel: { state: true },
+        _geminiImageModel: { state: true },
         _groqModel: { state: true },
         _groqImageModel: { state: true },
         _disableGroqThinking: { state: true },
@@ -728,6 +729,7 @@ export class MainView extends LitElement {
         this._groqKey = '';
         this._openaiKey = '';
         this._geminiLiveModel = 'gemini-3.1-flash-live-preview';
+        this._geminiImageModel = 'gemini-3.8-flash';
         this._groqModel = 'qwen/qwen3.6-27b';
         this._groqImageModel = 'qwen/qwen3.6-27b';
         this._disableGroqThinking = true;
@@ -768,6 +770,7 @@ export class MainView extends LitElement {
             this._groqKey = (await cheatingDaddy.storage.getGroqApiKey().catch(() => '')) || '';
             this._openaiKey = creds.openaiKey || '';
             this._geminiLiveModel = config.geminiLiveModel || 'gemini-3.1-flash-live-preview';
+            this._geminiImageModel = config.geminiImageModel || 'gemini-3.8-flash';
             this._groqModel = config.groqModel || 'qwen/qwen3.6-27b';
             this._groqImageModel = config.groqImageModel || 'qwen/qwen3.6-27b';
             this._disableGroqThinking = config.disableGroqThinking === true;
@@ -942,6 +945,12 @@ export class MainView extends LitElement {
     async _saveGroqKey(val) {
         this._groqKey = val;
         await cheatingDaddy.storage.setGroqApiKey(val);
+        this.requestUpdate();
+    }
+
+    async _saveGeminiImageModel(val) {
+        this._geminiImageModel = val;
+        await cheatingDaddy.storage.updateConfig('geminiImageModel', val);
         this.requestUpdate();
     }
 
@@ -1184,6 +1193,12 @@ export class MainView extends LitElement {
                     <div class="form-group">
                         <label class="form-label">Gemini Live Model</label>
                         <input type="text" .value=${this._geminiLiveModel} @input=${e => this._saveGeminiLiveModel(e.target.value)} />
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Gemini Screenshot Model</label>
+                        <input type="text" .value=${this._geminiImageModel} @input=${e => this._saveGeminiImageModel(e.target.value)} />
+                        <div class="form-hint">Used for screenshots when the Groq API key is empty</div>
                     </div>
                 </div>
             </details>
