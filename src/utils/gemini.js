@@ -23,6 +23,37 @@ function getFastAi() {
 // Provider mode: 'fast' (free cloud STT + any chat provider), 'byok' (Gemini Live), 'cloud', or 'local'
 let currentProviderMode = 'fast';
 
+// Sessions with fewer answered questions than this are tests or false starts: they are not kept in Notes
+const MIN_ANSWERS_TO_KEEP = 2;
+
+/** Deletes a just-closed session that has almost nothing in it. Returns true when it was deleted. */
+function discardIfTrivial(sessionId) {
+    try {
+        const { getSession, deleteSession, getPreferences } = require('../storage');
+        const session = getSession(sessionId);
+        if (!session) return false;
+        const minimum = Number(getPreferences().minAnswersToKeep ?? MIN_ANSWERS_TO_KEEP);
+        const answered = (session.conversationHistory || []).filter(turn => {
+            const answer = String(turn?.ai_response || '').trim();
+            return answer && !answer.startsWith('**Error');
+        }).length;
+        const wroteNotes = String(session.notepad || '').trim().length > 0;
+        if (answered >= minimum || wroteNotes) return false;
+        deleteSession(sessionId);
+        console.log(`Session ${sessionId} not kept: ${answered} answer(s), fewer than ${minimum}`);
+        sendToRenderer('notes-status', { sessionId, state: 'discarded', answered, minimum });
+        return true;
+    } catch (error) {
+        console.error('Could not check session size:', error.message);
+        return false;
+    }
+}
+
+function finishClosedSession(sessionId) {
+    if (!sessionId || discardIfTrivial(sessionId)) return;
+    maybeGenerateNotes(sessionId);
+}
+
 async function maybeGenerateNotes(sessionId) {
     try {
         if (!sessionId) return;
@@ -1399,8 +1430,8 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
         try {
             stopMacOSAudioCapture();
             const closingSessionId = currentSessionId;
-            // Fire-and-forget: notes are generated after the session ends
-            setTimeout(() => maybeGenerateNotes(closingSessionId), 500);
+            // Fire-and-forget after the session ends: drop near-empty sessions, write notes for the rest
+            setTimeout(() => finishClosedSession(closingSessionId), 500);
 
             if (currentProviderMode === 'fast') {
                 getFastAi().closeFastSession();
