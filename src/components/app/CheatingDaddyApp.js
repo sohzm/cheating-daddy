@@ -878,7 +878,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'ai-customize',
-                label: 'AI Customization',
+                label: 'Job Instructions',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <path
                         fill="none"
@@ -892,7 +892,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'prep',
-                label: 'Prep',
+                label: 'About me & Prep',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
                         <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
@@ -934,27 +934,19 @@ export class CheatingDaddyApp extends LitElement {
                     </g>
                 </svg>`,
             },
-            {
-                id: 'feedback',
-                label: 'Feedback',
-                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
-                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
-                        <path d="M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-5l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM9.5 9h.01m4.99 0h.01" />
-                        <path d="M9.5 13a3.5 3.5 0 0 0 5 0" />
-                    </g>
-                </svg>`,
-            },
-            {
-                id: 'help',
-                label: 'Help',
-                icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
-                    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
-                        <path d="M12 3c7.2 0 9 1.8 9 9s-1.8 9-9 9s-9-1.8-9-9s1.8-9 9-9m0 13v.01" />
-                        <path d="M12 13a2 2 0 0 0 .914-3.782a1.98 1.98 0 0 0-2.414.483" />
-                    </g>
-                </svg>`,
-            },
         ];
+
+        // Help sits at the bottom, under the version
+        const helpItem = {
+            id: 'help',
+            label: 'Help',
+            icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+                <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                    <path d="M12 3c7.2 0 9 1.8 9 9s-1.8 9-9 9s-9-1.8-9-9s1.8-9 9-9m0 13v.01" />
+                    <path d="M12 13a2 2 0 0 0 .914-3.782a1.98 1.98 0 0 0-2.414.483" />
+                </g>
+            </svg>`,
+        };
 
         return html`
             <div class="sidebar ${this._isLiveMode() ? 'hidden' : ''}">
@@ -994,6 +986,13 @@ export class CheatingDaddyApp extends LitElement {
                               `
                             : html` <div class="version-text">v${this._localVersion}</div> `
                     }
+                    <button
+                        class="nav-item ${this.currentView === helpItem.id ? 'active' : ''}"
+                        @click=${() => this.navigate(helpItem.id)}
+                        title=${helpItem.label}
+                    >
+                        ${helpItem.icon} ${helpItem.label}
+                    </button>
                 </div>
             </div>
         `;

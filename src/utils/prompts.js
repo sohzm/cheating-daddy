@@ -268,6 +268,31 @@ function getAnswerStyleInstructions() {
     return lines.length ? `\n\nANSWER STYLE\n- ${lines.join('\n- ')}` : '';
 }
 
+// "About me": the user's own facts and rules, written once and used in every session and mode
+const PERSONAL_SECTIONS = [
+    ['facts', 'Facts about me'],
+    ['experience', 'My experience and CV highlights'],
+    ['say', 'What to say about me (strengths, stories, examples)'],
+    ['avoid', 'What NOT to say about me'],
+    ['formalities', 'Formalities (availability, notice, salary, location, contract)'],
+    ['style', 'How I speak'],
+];
+
+function getPersonalContext() {
+    let profile = {};
+    try {
+        profile = require('../storage').getPreferences().personalProfile || {};
+    } catch {
+        return '';
+    }
+    const parts = PERSONAL_SECTIONS.map(([key, title]) => {
+        const text = String(profile[key] || '').trim();
+        return text ? `## ${title}\n${text.slice(0, 6000)}` : '';
+    }).filter(Boolean);
+    if (!parts.length) return '';
+    return `\n\nABOUT ME (written by the user; always true, use it in every answer; the call-specific instructions above take priority for this call; never contradict these facts and never invent experience beyond them)\n=====\n${parts.join('\n\n')}\n=====`;
+}
+
 function resolveProfileParts(profile) {
     if (profilePrompts[profile]) return profilePrompts[profile];
     try {
@@ -289,10 +314,12 @@ function getSystemPrompt(profile, customPrompt = '', googleSearchEnabled = true)
     } catch (error) {
         console.error('Could not load reference documents:', error.message);
     }
-    return buildSystemPrompt(promptParts, customPrompt, googleSearchEnabled) + getAnswerStyleInstructions() + documentContext;
+    return buildSystemPrompt(promptParts, customPrompt, googleSearchEnabled) + getPersonalContext() + getAnswerStyleInstructions() + documentContext;
 }
 
 module.exports = {
     profilePrompts,
     getSystemPrompt,
+    getPersonalContext,
+    PERSONAL_SECTIONS,
 };

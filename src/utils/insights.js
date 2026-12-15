@@ -64,12 +64,12 @@ From the SOURCE (usually a job ad or notes about the call), the user's CV and th
 Use exactly these sections, in English, as plain text with "# " headings:
 # CONTEXT - who the user is (name, city), what the call is (company, role, who calls, format if known), the key facts from the source: duties, requirements, what they offer, pay range if given. Say what is unknown (e.g. what the company sells) and that the assistant must not invent it.
 # LANGUAGE - answer in the language the other person speaks; if the source is not in English, say the call is probably in that language and answers must sound natural in it, not translated.
-# MY STORY FOR THIS ROLE - the user's real experience mapped to this role's duties and requirements, strongest match first, with concrete facts and numbers from the CV or earlier sets. Say what to lead with and what to keep low-key if it does not fit this employer.
+# MY STORY FOR THIS ROLE - the user's real experience mapped to this role's duties and requirements, strongest match first, with concrete facts and numbers from MY CV and MY ABOUT ME only (never from the format examples). Say what to lead with and what to keep low-key if it does not fit this employer.
 # TYPICAL QUESTIONS - how to handle the questions this call will most likely contain (tell me about yourself, why this role, the mandatory requirements, salary, start date, weaknesses), short guidance each. Salary: if the source gives a range, aim for its upper part and never below its bottom; if not, write "[FILL IN: my range]" and say to ask their budget first.
-# HONEST LIMITS - what the user has not done (from the CV and earlier sets); never invent experience, numbers or dates.
+# HONEST LIMITS - what the user has not done (from MY CV and MY ABOUT ME, and the ad's requirements the CV does not show); never invent experience, numbers or dates.
 # HOW TO RESPOND - first person, short spoken sentences (max 2-3), most important point first; after every answer one line starting "Ask:" with one short question for the other person in their language; list 5-8 good questions for this call; no buzzwords or flattery.
 
-Rules: every fact, number, employer detail and limit must appear in the inputs - if it is not there, leave it out (do not add staff counts, team sizes, years or achievements the inputs do not state). Never invent company details. Use "[FILL IN: ...]" for anything the user must decide. Write the user's story in first person ("I"), the other sections as instructions. Keep it under 650 words. Output only the instruction set, nothing before or after it.`;
+Rules: FORMAT EXAMPLES show only the shape and tone; they may contain mistakes, so never copy a fact, number, tool or achievement from them. A requirement in the job ad is NOT the user's experience: never claim a tool, skill or result just because the ad asks for it. Every fact about the user must appear in MY CV or MY ABOUT ME; every fact, number, employer detail and limit must appear in the inputs - if it is not there, leave it out (do not add staff counts, team sizes, years or achievements the inputs do not state). Never invent company details. Use "[FILL IN: ...]" for anything the user must decide. Write the user's story in first person ("I"), the other sections as instructions. Keep it under 650 words. Output only the instruction set, nothing before or after it.`;
 
 async function writeInstructions({ source, examples }) {
     const jobDocs = docsOfKind('job_description');
@@ -79,8 +79,16 @@ async function writeInstructions({ source, examples }) {
     for (const doc of jobDocs.slice(0, 2)) parts.push(`SOURCE (uploaded job description "${doc.name}"):\n${doc.text.slice(0, 8000)}`);
     if (!parts.length) throw new Error('Paste the job ad into the box, or add it under "Resume, job description and files" as Job description');
     if (resume) parts.push(`MY CV ("${resume.name}"):\n${resume.text.slice(0, 8000)}`);
+    const aboutMe = require('./prompts').getPersonalContext();
+    if (aboutMe)
+        parts.push(
+            `MY "ABOUT ME" PROFILE (used separately in every call; do not repeat it in full, only map the relevant facts to this role):${aboutMe}`
+        );
+    if (!resume && !aboutMe) throw new Error('Add your CV or fill About me first, so the instructions use your real experience');
     for (const ex of examples.slice(0, 2))
-        parts.push(`MY EARLIER INSTRUCTION SET "${ex.name}" (for my background and style; its call is a different one):\n${ex.text.slice(0, 5000)}`);
+        parts.push(
+            `FORMAT EXAMPLE "${ex.name}" (shape and tone only, never a source of facts; its call is a different one):\n${ex.text.slice(0, 5000)}`
+        );
 
     const messages = [
         { role: 'system', content: INSTRUCTION_WRITER_PROMPT },
@@ -91,11 +99,75 @@ async function writeInstructions({ source, examples }) {
     for (;;) {
         try {
             const text = await streamChat({ ...target, maxTokens: 2500, temperature: 0.2, messages });
-            const clean = text.replace(/^```[a-z]*\s*|\s*```$/g, '').trim();
+            const facts = [source, ...jobDocs.map(d => d.text), resume?.text || '', aboutMe].join('\n');
+            const clean = flagUnsupported(text.replace(/^```[a-z]*\s*|\s*```$/g, '').trim(), facts);
             if (!clean) throw new Error('The model returned an empty answer');
             return { text: clean, provider: `${PROVIDERS[target.providerId]?.label} · ${target.model}` };
         } catch (error) {
             // Free tiers hit per-minute limits: try the next configured provider
+            tried.push(target.providerId);
+            const next = error.status === 429 ? findFallback('text', tried) : null;
+            if (!next) throw error;
+            target = next;
+        }
+    }
+}
+
+// ── About me: draft the personal profile from the CV and earlier instruction sets ──
+
+const PROFILE_WRITER_PROMPT = `You prepare the "About me" profile a live call assistant uses in every call (interviews, recruiter calls, business calls).
+From the user's CV, write these fields. Use only what the CV says: never invent, never round up, never upgrade a claim (e.g. "used" must not become "built", "helped" must not become "led"). Keep names, dates and numbers exact. Leave out anything the CV does not state; for formalities the CV does not state write "[FILL IN: ...]". Write in English, short lines starting with "- ".
+- facts: name, city, contact-free basics (languages with levels, education, certifications, driving licence, remote/relocation stance if stated).
+- experience: every job/role with dates and 2-4 concrete achievements with numbers; projects.
+- say: strengths and short stories worth telling, each tied to a fact.
+- avoid: honest limits visible from the CV (e.g. no degree in X, no experience with Y); never claim anything beyond the CV.
+- formalities: availability/start date, salary approach, location, work format - only if stated; otherwise "[FILL IN: ...]".
+- style: leave empty ("") - the user writes it.
+Return ONLY a JSON object with string fields: facts, experience, say, avoid, formalities, style.`;
+
+// Lines with a number that is not in the sources get a visible mark, so a made-up figure cannot slip through
+function flagUnsupported(text, sourceText) {
+    const plain = String(sourceText || '').replace(/[\s,.\u00a0\u202f']/g, '');
+    return String(text)
+        .split('\n')
+        .map(line => {
+            if (/^\s*#/.test(line) || line.includes('[FILL IN')) return line;
+            const numbers = (line.match(/\d[\d\s,.\u00a0\u202f']*\d|\d/g) || []).map(n => n.replace(/[\s,.\u00a0\u202f']/g, ''));
+            const missing = numbers.filter(n => !plain.includes(n));
+            return missing.length ? `${line} [CHECK: ${missing.join(', ')} not in your CV or the ad]` : line;
+        })
+        .join('\n');
+}
+
+async function profileFromCv() {
+    const resumes = docsOfKind('resume');
+    if (!resumes.length) throw new Error('Add your CV first (Add CV). Only the CV is used, so nothing is taken from older instructions.');
+    const parts = [];
+    for (const doc of resumes.slice(0, 2)) parts.push(`CV "${doc.name}":\n${doc.text.slice(0, 12000)}`);
+    const cvText = resumes.map(d => d.text).join('\n');
+    const messages = [
+        { role: 'system', content: PROFILE_WRITER_PROMPT },
+        { role: 'user', content: parts.join('\n\n=====\n\n') },
+    ];
+    let target = textTarget();
+    const tried = [];
+    for (;;) {
+        try {
+            const raw = await streamChat({ ...target, maxTokens: 2500, temperature: 0, messages });
+            const json = parseJson(raw);
+            const out = {};
+            for (const key of ['facts', 'experience', 'say', 'avoid', 'formalities', 'style']) {
+                const value = json[key];
+                const text = Array.isArray(value) ? value.map(v => `- ${String(v).replace(/^-\s*/, '')}`).join('\n') : String(value || '').trim();
+                // Contact details are not needed in the call and are not sent with every answer
+                const noContacts = text
+                    .split('\n')
+                    .filter(line => !/@|\+?\d[\d\s()-]{7,}\d|linkedin|e-?mail|phone|телефон/i.test(line))
+                    .join('\n');
+                out[key] = flagUnsupported(noContacts, cvText).replace(/not in your CV or the ad/g, 'not in your CV');
+            }
+            return out;
+        } catch (error) {
             tried.push(target.providerId);
             const next = error.status === 429 ? findFallback('text', tried) : null;
             if (!next) throw error;
@@ -228,6 +300,10 @@ function setupInsightsIpcHandlers() {
                     .map(e => ({ name: String(e.name || '').slice(0, 60), text: e.text })),
             })
         )
+    );
+    ipcMain.handle(
+        'insights:profile-from-cv',
+        wrap(() => profileFromCv())
     );
     ipcMain.handle(
         'insights:company',

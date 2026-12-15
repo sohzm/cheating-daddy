@@ -212,7 +212,7 @@ export class AICustomizeView extends LitElement {
         return html`
             <div class="docs">
                 <div class="docs-header">
-                    <label class="form-label">Resume, job description and files</label>
+                    <label class="form-label">Job description and files (your CV is in About me)</label>
                     <div class="doc-actions">
                         <button class="doc-btn" @click=${() => this._importDocs()}>Add file</button>
                         <button class="doc-btn" @click=${() => (this._pasteOpen = !this._pasteOpen)}>
@@ -468,7 +468,11 @@ export class AICustomizeView extends LitElement {
             <div class="unified-page">
                 <div class="unified-wrap">
                     <div>
-                        <div class="page-title">AI Context</div>
+                        <div class="page-title">Job Instructions</div>
+                        <div class="form-help">
+                            For one call: the job ad, the company, who calls and what you want from it. Facts about you that never change go in About
+                            me & Prep.
+                        </div>
                     </div>
 
                     <section class="surface">
@@ -480,11 +484,11 @@ export class AICustomizeView extends LitElement {
                                 </select>
                             </div>
                             <div class="form-group vertical">
-                                <label class="form-label">Custom Instructions</label>
+                                <label class="form-label">Instructions for this call</label>
                                 ${this._renderSaved()}
                                 <textarea
                                     class="control"
-                                    placeholder="Resume details, role requirements, constraints..."
+                                    placeholder="Role, company, who calls, what to stress for this job, questions to ask..."
                                     .value=${this._context}
                                     @input=${e => this._saveContext(e.target.value)}
                                 ></textarea>

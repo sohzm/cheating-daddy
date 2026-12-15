@@ -1427,6 +1427,7 @@ const API_CHANNELS = new Set([
     'insights:context-assistant',
     'insights:role',
     'insights:write-instructions',
+    'insights:profile-from-cv',
     'insights:company',
     'fast-ask',
     'fast-action',

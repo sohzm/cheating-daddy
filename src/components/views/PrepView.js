@@ -2,12 +2,93 @@ import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
 import { renderSafeMarkdown, handleExternalLinks } from './safeMarkdown.js';
 
-// Before-the-call tools: a guided context builder, Role Insight (job description vs.
-// resume coverage) and a company research dossier.
+// "About me" (the user's own profile, used in every session) plus before-the-call tools:
+// a guided context builder, Role Insight (job description vs. resume coverage) and a company research dossier.
+
+const ME_FIELDS = [
+    ['facts', 'Facts', 'Name, city, languages and levels, education, certifications, driving licence, remote or relocation...', 4],
+    ['experience', 'Experience and CV highlights', 'Each job with dates and 2-4 concrete results with numbers; projects', 7],
+    ['say', 'What to say about me', 'Strengths and short stories worth telling, each tied to a real fact', 5],
+    ['avoid', 'What NOT to say', 'Weak spots to keep low-key, sensitive topics, things you have not done (honest limits)', 4],
+    ['formalities', 'Formalities', 'Start date / notice, salary approach, location, work format, contract type', 3],
+    ['style', 'How I speak', 'Tone, length, words to avoid, e.g. "simple spoken English, no buzzwords"', 2],
+];
 export class PrepView extends LitElement {
     static styles = [
         unifiedPageStyles,
         css`
+            /* About me */
+            .me-page {
+                display: flex;
+                flex-direction: column;
+                gap: 14px;
+            }
+
+            .me-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 12px;
+            }
+
+            .me-field {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .me-field.wide {
+                grid-column: 1 / -1;
+            }
+
+            .me-field textarea.control {
+                resize: vertical;
+                line-height: 1.5;
+                user-select: text;
+            }
+
+            .me-files {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+            }
+
+            .me-file {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                height: 32px;
+                padding: 0 6px 0 10px;
+                border-radius: var(--radius-md);
+                border: 1px solid rgba(255, 255, 255, 0.1);
+                font-size: var(--font-size-xs);
+                color: var(--text-primary);
+            }
+
+            .me-file.off {
+                color: var(--text-muted);
+            }
+
+            .me-file label {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                cursor: pointer;
+            }
+
+            .me-file-x {
+                border: none;
+                background: none;
+                color: var(--text-muted);
+                font-size: 16px;
+                cursor: pointer;
+                padding: 0 4px;
+            }
+
+            .me-file-x:hover {
+                color: var(--danger);
+            }
+
             /* Segmented switch */
             .tabs {
                 display: inline-flex;
@@ -164,11 +245,20 @@ export class PrepView extends LitElement {
         _summary: { state: true },
         _role: { state: true },
         _company: { state: true },
+        _me: { state: true },
+        _meMsg: { state: true },
+        _meUndo: { state: true },
+        _cvDocs: { state: true },
     };
 
     constructor() {
         super();
-        this._tab = 'context';
+        this._tab = 'me';
+        this._me = {};
+        this._meMsg = '';
+        this._meUndo = null;
+        this._cvDocs = [];
+        this._loadMe();
         this._busy = false;
         this._error = '';
         this._chat = [];
@@ -360,19 +450,170 @@ export class PrepView extends LitElement {
         `;
     }
 
+    // ── About me ──
+
+    async _loadMe() {
+        const prefs = await cheatingDaddy.storage.getPreferences();
+        this._me = { ...(prefs.personalProfile || {}) };
+        await this._loadCvDocs();
+    }
+
+    async _loadCvDocs() {
+        const docs = await cheatingDaddy.storage.listDocuments();
+        this._cvDocs = (docs || []).filter(d => d.kind === 'resume');
+    }
+
+    _setMe(key, value) {
+        this._me = { ...this._me, [key]: value };
+        clearTimeout(this._meTimer);
+        this._meTimer = setTimeout(() => this._saveMe(), 400);
+    }
+
+    async _saveMe() {
+        clearTimeout(this._meTimer);
+        await cheatingDaddy.storage.updatePreference('personalProfile', this._me);
+    }
+
+    _meFlash(text) {
+        this._meMsg = text;
+        clearTimeout(this._meMsgTimer);
+        this._meMsgTimer = setTimeout(() => (this._meMsg = ''), 4000);
+    }
+
+    async _addCv() {
+        const before = new Set(this._cvDocs.map(d => d.id));
+        const all = new Set((await cheatingDaddy.storage.listDocuments()).map(d => d.id));
+        const result = await cheatingDaddy.storage.importDocuments();
+        if (result && result.success === false && result.error) return this._meFlash(result.error);
+        // Whatever was just imported here is a CV
+        for (const doc of await cheatingDaddy.storage.listDocuments()) {
+            if (!all.has(doc.id) && !before.has(doc.id) && doc.kind !== 'resume')
+                await cheatingDaddy.storage.updateDocument(doc.id, { kind: 'resume' });
+        }
+        await this._loadCvDocs();
+    }
+
+    async _toggleCv(doc) {
+        await cheatingDaddy.storage.updateDocument(doc.id, { enabled: !doc.enabled });
+        await this._loadCvDocs();
+    }
+
+    async _removeCv(doc) {
+        if (!window.confirm(`Remove "${doc.name}" from the app? The file on your disk stays.`)) return;
+        await cheatingDaddy.storage.deleteDocument(doc.id);
+        await this._loadCvDocs();
+    }
+
+    async _fillFromCv() {
+        if (this._busy) return;
+        const filled = ME_FIELDS.filter(([key]) => String(this._me[key] || '').trim()).length;
+        this._busy = true;
+        this._meFlash('Reading your CV...');
+        try {
+            const result = await cheatingDaddy.api.invoke('insights:profile-from-cv', {});
+            if (!result.success) throw new Error(result.error);
+            this._meUndo = { ...this._me };
+            const next = { ...this._me };
+            // Only empty fields are filled, so nothing you wrote is overwritten
+            for (const [key] of ME_FIELDS) if (!String(next[key] || '').trim() && result.data[key]) next[key] = result.data[key];
+            this._me = next;
+            await this._saveMe();
+            this._meFlash(
+                filled
+                    ? 'Filled the empty fields. Fields you had written were kept.'
+                    : 'Filled from your CV. Check every line and fix anything wrong.'
+            );
+        } catch (error) {
+            this._meFlash(`Could not fill: ${String(error.message || error).slice(0, 200)}`);
+        } finally {
+            this._busy = false;
+        }
+    }
+
+    async _undoFill() {
+        if (!this._meUndo) return;
+        this._me = this._meUndo;
+        this._meUndo = null;
+        await this._saveMe();
+        this._meFlash('Restored');
+    }
+
+    renderMe() {
+        return html`
+            <div class="me-page">
+                <div class="form-help">
+                    Written once, used in every session and every mode. Put the call-specific part (the job ad, the company) in Job Instructions.
+                </div>
+                <div class="row">
+                    <button class="btn primary" ?disabled=${this._busy} @click=${() => this._fillFromCv()}>
+                        ${this._busy ? 'Reading...' : '✨ Fill from my CV'}
+                    </button>
+                    ${this._meUndo && !this._busy ? html`<button class="btn" @click=${() => this._undoFill()}>Undo</button>` : ''}
+                    <span class="form-help"
+                        >${this._meMsg || 'Uses only your CV and fills only empty fields. Lines marked [CHECK] have a number the CV does not have.'}</span
+                    >
+                </div>
+                <div class="me-files">
+                    <span class="form-label">My CV files</span>
+                    ${
+                        this._cvDocs.length
+                            ? this._cvDocs.map(
+                                  doc =>
+                                      html`<span class="me-file ${doc.enabled ? '' : 'off'}">
+                                          <label
+                                              ><input type="checkbox" .checked=${doc.enabled} @change=${() => this._toggleCv(doc)} />
+                                              ${doc.name}</label
+                                          >
+                                          <button class="me-file-x" title="Remove" @click=${() => this._removeCv(doc)}>×</button>
+                                      </span>`
+                              )
+                            : html`<span class="form-help">No CV yet</span>`
+                    }
+                    <button class="btn" @click=${() => this._addCv()}>Add CV</button>
+                </div>
+                <div class="me-grid">
+                    ${ME_FIELDS.map(
+                        ([key, label, hint, rows]) => html`
+                            <label class="me-field ${key === 'avoid' || key === 'formalities' ? '' : 'wide'}">
+                                <span class="form-label">${label}</span>
+                                <textarea
+                                    class="control"
+                                    rows=${rows}
+                                    placeholder=${hint}
+                                    .value=${this._me[key] || ''}
+                                    @input=${e => this._setMe(key, e.target.value)}
+                                    @blur=${() => this._saveMe()}
+                                ></textarea>
+                            </label>
+                        `
+                    )}
+                </div>
+            </div>
+        `;
+    }
+
     render() {
         const tab = (id, label) =>
             html`<button class="tab ${this._tab === id ? 'active' : ''}" @click=${() => ((this._tab = id), (this._error = ''))}>${label}</button>`;
         return html`
             <div class="unified-page">
                 <div class="unified-wrap">
-                    <div class="page-title">Prep</div>
+                    <div class="page-title">About me & Prep</div>
                     <div class="tabs">
-                        ${tab('context', 'Context assistant')} ${tab('role', 'Role insight')} ${tab('company', 'Company research')}
+                        ${tab('me', 'About me')} ${tab('context', 'Context assistant')} ${tab('role', 'Role insight')}
+                        ${tab('company', 'Company research')}
                     </div>
                     ${this._error ? html`<div class="form-help danger">${this._error}</div>` : ''}
                     <section class="surface">
-                        ${this._tab === 'context' ? this.renderContext() : this._tab === 'role' ? this.renderRole() : this.renderCompany()}
+                        ${
+                            this._tab === 'me'
+                                ? this.renderMe()
+                                : this._tab === 'context'
+                                  ? this.renderContext()
+                                  : this._tab === 'role'
+                                    ? this.renderRole()
+                                    : this.renderCompany()
+                        }
                     </section>
                 </div>
             </div>
