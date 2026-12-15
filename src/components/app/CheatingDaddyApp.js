@@ -176,23 +176,24 @@ export class CheatingDaddyApp extends LitElement {
         }
 
         .nav-item svg {
-            color: var(--nav-c, currentColor);
-            opacity: 0.85;
+            color: currentColor;
+            opacity: 0.8;
         }
 
         .nav-item:hover {
             color: var(--text-primary);
-            background: color-mix(in srgb, var(--nav-c, #fff) 8%, transparent);
+            background: rgba(255, 255, 255, 0.05);
         }
 
         .nav-item.active {
             color: var(--text-primary);
-            background: color-mix(in srgb, var(--nav-c, #fff) 15%, transparent);
+            background: rgba(124, 108, 255, 0.14);
             font-weight: var(--font-weight-semibold);
         }
 
         .nav-item.active svg {
             opacity: 1;
+            color: var(--c-violet);
         }
 
         .nav-item.active::before {
@@ -937,7 +938,7 @@ export class CheatingDaddyApp extends LitElement {
         const items = [
             {
                 id: 'main',
-                color: 'var(--c-blue)',
+                color: 'var(--c-violet)',
                 label: 'Home',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -950,7 +951,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'ai-customize',
-                color: 'var(--c-amber)',
+                color: 'var(--c-violet)',
                 label: 'Job Instructions',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <path
@@ -965,7 +966,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'prep',
-                color: 'var(--c-green)',
+                color: 'var(--c-violet)',
                 label: 'About me & Prep',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -987,7 +988,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'history',
-                color: 'var(--c-teal)',
+                color: 'var(--c-violet)',
                 label: 'Notes',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -1000,7 +1001,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'customize',
-                color: 'var(--c-pink)',
+                color: 'var(--c-violet)',
                 label: 'Settings',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -1016,7 +1017,7 @@ export class CheatingDaddyApp extends LitElement {
         // Help sits at the bottom, under the version
         const helpItem = {
             id: 'help',
-            color: 'var(--c-blue)',
+            color: 'var(--c-violet)',
             label: 'Help',
             icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
