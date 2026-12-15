@@ -773,8 +773,15 @@ export class MainView extends LitElement {
             border-radius: 8px;
         }
 
-        .pack-select option {
-            background: var(--bg-surface);
+        select option,
+        select optgroup {
+            background-color: #1b2030;
+            color: #e9ecf3;
+        }
+
+        select option:checked {
+            background-color: #3b3480;
+            color: #ffffff;
         }
 
         .pack-meta {

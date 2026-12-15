@@ -288,6 +288,22 @@ export const unifiedPageStyles = css`
         transition: background var(--transition);
     }
 
+    /* Dropdown lists: dark background and clear text */
+    select option,
+    select optgroup {
+        background-color: #1b2030;
+        color: #e9ecf3;
+    }
+
+    select option:checked {
+        background-color: #3b3480;
+        color: #ffffff;
+    }
+
+    select option:disabled {
+        color: #6d7486;
+    }
+
     :host input[type='checkbox'] {
         accent-color: var(--accent);
     }
