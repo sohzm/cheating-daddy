@@ -191,9 +191,20 @@ export class CheatingDaddyApp extends LitElement {
             font-weight: var(--font-weight-semibold);
         }
 
-        .nav-item.active svg {
+        .nav-emoji {
+            width: 20px;
+            text-align: center;
+            font-size: 15px;
+            line-height: 1;
+            font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+            filter: saturate(0.85);
+            opacity: 0.9;
+        }
+
+        .nav-item.active .nav-emoji,
+        .nav-item:hover .nav-emoji {
+            filter: none;
             opacity: 1;
-            color: var(--c-violet);
         }
 
         .nav-item.active::before {
@@ -935,7 +946,7 @@ export class CheatingDaddyApp extends LitElement {
         const items = [
             {
                 id: 'main',
-                color: 'var(--c-violet)',
+                emoji: '🏠',
                 label: 'Home',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -948,7 +959,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'ai-customize',
-                color: 'var(--c-violet)',
+                emoji: '💼',
                 label: 'Job Instructions',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <path
@@ -963,7 +974,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'prep',
-                color: 'var(--c-violet)',
+                emoji: '🎯',
                 label: 'About me & Prep',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -974,7 +985,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'modes',
-                color: 'var(--c-violet)',
+                emoji: '🧩',
                 label: 'Modes & Skills',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -985,7 +996,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'history',
-                color: 'var(--c-violet)',
+                emoji: '📝',
                 label: 'Notes',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -998,7 +1009,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'customize',
-                color: 'var(--c-violet)',
+                emoji: '⚙️',
                 label: 'Settings',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -1014,7 +1025,7 @@ export class CheatingDaddyApp extends LitElement {
         // Help sits at the bottom, under the version
         const helpItem = {
             id: 'help',
-            color: 'var(--c-violet)',
+            emoji: '❓',
             label: 'Help',
             icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -1034,11 +1045,10 @@ export class CheatingDaddyApp extends LitElement {
                         item => html`
                             <button
                                 class="nav-item ${this.currentView === item.id ? 'active' : ''}"
-                                style="--nav-c: ${item.color}"
                                 @click=${() => this.navigate(item.id)}
                                 title=${item.label}
                             >
-                                ${item.icon} ${item.label}
+                                <span class="nav-emoji">${item.emoji}</span> ${item.label}
                             </button>
                         `
                     )}
@@ -1065,11 +1075,10 @@ export class CheatingDaddyApp extends LitElement {
                     }
                     <button
                         class="nav-item ${this.currentView === helpItem.id ? 'active' : ''}"
-                        style="--nav-c: ${helpItem.color}"
                         @click=${() => this.navigate(helpItem.id)}
                         title=${helpItem.label}
                     >
-                        ${helpItem.icon} ${helpItem.label}
+                        <span class="nav-emoji">${helpItem.emoji}</span> ${helpItem.label}
                     </button>
                 </div>
             </div>
