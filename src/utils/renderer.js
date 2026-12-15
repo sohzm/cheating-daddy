@@ -1127,6 +1127,21 @@ const cheatingDaddyApp = document.querySelector('cheating-daddy-app');
 // ============ THEME SYSTEM ============
 const theme = {
     themes: {
+        // Default: dark slate with indigo/violet accents
+        aurora: {
+            background: '#0f1218',
+            text: '#e9ecf3',
+            textSecondary: '#a4abbd',
+            textMuted: '#6d7486',
+            border: '#252a37',
+            accent: '#3a4157',
+            btnPrimaryBg: '#7c6cff',
+            btnPrimaryText: '#ffffff',
+            btnPrimaryHover: '#8d7fff',
+            tooltipBg: '#1b2030',
+            tooltipText: '#ffffff',
+            keyBg: 'rgba(124,108,255,0.18)',
+        },
         dark: {
             background: '#101010',
             text: '#e0e0e0',
@@ -1258,12 +1273,13 @@ const theme = {
     current: 'dark',
 
     get(name) {
-        return this.themes[name] || this.themes.dark;
+        return this.themes[name] || this.themes.aurora;
     },
 
     getAll() {
         const names = {
-            dark: 'Dark',
+            aurora: 'Aurora (default, colour)',
+            dark: 'Dark (black and white)',
             light: 'Light',
             midnight: 'Midnight Blue',
             sepia: 'Sepia',
@@ -1386,7 +1402,7 @@ const theme = {
     async load() {
         try {
             const prefs = await storage.getPreferences();
-            const themeName = prefs.theme || 'dark';
+            const themeName = prefs.theme || 'aurora';
             const alpha = prefs.backgroundTransparency ?? 0.8;
             this.apply(themeName, alpha);
             return themeName;
@@ -1405,6 +1421,8 @@ const theme = {
 // Bridge for the newer feature modules: only these channels can be invoked from views
 const API_CHANNELS = new Set([
     'notes:generate',
+    'notes:new-stories',
+    'notes:add-to-about-me',
     'notes:preview',
     'notes:improve',
     'notes:update',
@@ -1428,6 +1446,9 @@ const API_CHANNELS = new Set([
     'insights:role',
     'insights:write-instructions',
     'insights:profile-from-cv',
+    'insights:rehearse-questions',
+    'insights:rehearse-transcribe',
+    'insights:rehearse-feedback',
     'insights:company',
     'fast-ask',
     'fast-action',
@@ -1440,7 +1461,15 @@ const API_CHANNELS = new Set([
     'window:list-displays',
     'set-skip-taskbar',
 ]);
-const EVENT_CHANNELS = new Set(['request-update', 'request-removed', 'requests-reset', 'pause-state', 'latency-trace', 'notes-status']);
+const EVENT_CHANNELS = new Set([
+    'request-update',
+    'request-removed',
+    'requests-reset',
+    'pause-state',
+    'latency-trace',
+    'notes-status',
+    'coach-nudge',
+]);
 const api = {
     invoke(channel, ...args) {
         if (!API_CHANNELS.has(channel)) return Promise.reject(new Error(`Channel not allowed: ${channel}`));

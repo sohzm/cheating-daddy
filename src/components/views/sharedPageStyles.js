@@ -31,8 +31,9 @@ export const unifiedPageStyles = css`
     }
 
     .page-title {
-        font-size: var(--font-size-xl);
-        font-weight: var(--font-weight-semibold);
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
         color: var(--text-primary);
         margin-bottom: 4px;
     }
@@ -44,9 +45,10 @@ export const unifiedPageStyles = css`
 
     .surface {
         border: 1px solid var(--border);
-        border-radius: var(--radius-md);
-        background: var(--bg-surface);
-        padding: var(--space-md);
+        border-radius: 14px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0) 120px), var(--bg-surface);
+        box-shadow: var(--panel-shadow);
+        padding: 18px;
     }
 
     .surface-title {
@@ -89,6 +91,7 @@ export const unifiedPageStyles = css`
     .form-label {
         color: var(--text-secondary);
         font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-medium);
         white-space: nowrap;
         flex-shrink: 0;
     }
@@ -101,10 +104,11 @@ export const unifiedPageStyles = css`
 
     .control {
         width: 200px;
-        background: var(--bg-elevated);
+        background: rgba(0, 0, 0, 0.18);
         color: var(--text-primary);
         border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
+        border-radius: 9px;
+        font-family: var(--font);
         padding: 8px 12px;
         font-size: var(--font-size-sm);
         transition:
@@ -118,8 +122,8 @@ export const unifiedPageStyles = css`
 
     .control:focus {
         outline: none;
-        border-color: var(--accent);
-        box-shadow: 0 0 0 1px var(--accent);
+        border-color: #7c6cff;
+        box-shadow: 0 0 0 3px rgba(124, 108, 255, 0.22);
     }
 
     select.control {
@@ -184,10 +188,11 @@ export const unifiedPageStyles = css`
         width: auto;
         height: 32px;
         padding: 0 14px;
-        border-radius: var(--radius-md);
+        border-radius: 9px;
         border: 1px solid rgba(255, 255, 255, 0.1);
-        background: rgba(255, 255, 255, 0.04);
+        background: rgba(255, 255, 255, 0.045);
         color: var(--text-primary);
+        font-family: var(--font);
         font-size: 12.5px;
         font-weight: var(--font-weight-medium);
         line-height: 1;
@@ -232,21 +237,30 @@ export const unifiedPageStyles = css`
         cursor: not-allowed;
     }
 
-    /* Primary follows the theme's text colour (the accent is white in some themes) */
+    /* A disabled primary button looks like an inactive outline, not a grey block */
+    :host .btn.primary:disabled,
+    :host .action-btn.primary:disabled {
+        background: transparent !important;
+        border-color: rgba(255, 255, 255, 0.12) !important;
+        color: var(--text-muted) !important;
+        opacity: 1;
+    }
+
+    /* Primary: violet-blue gradient, white text */
     :host .btn.primary,
     :host .action-btn.primary {
-        background: var(--text-primary);
-        border-color: var(--text-primary);
-        color: var(--bg-app);
+        background: var(--grad-primary);
+        border-color: transparent;
+        color: #ffffff;
         font-weight: var(--font-weight-semibold);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+        box-shadow: var(--glow-primary);
     }
 
     :host .btn.primary:hover:not(:disabled),
     :host .action-btn.primary:hover:not(:disabled) {
-        background: var(--text-primary);
-        border-color: var(--text-primary);
-        opacity: 0.88;
+        background: var(--grad-primary-hover);
+        border-color: transparent;
+        box-shadow: 0 8px 24px -6px rgba(110, 120, 255, 0.7);
     }
 
     :host .btn.danger,

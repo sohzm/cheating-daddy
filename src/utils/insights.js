@@ -176,6 +176,92 @@ async function profileFromCv() {
     }
 }
 
+// ── Rehearsal: likely questions, spoken answers, feedback ──
+
+function callMaterial() {
+    const prefs = getPreferences();
+    const parts = [];
+    if ((prefs.customPrompt || '').trim()) parts.push(`CALL INSTRUCTIONS (job ad and plan):\n${prefs.customPrompt.slice(0, 9000)}`);
+    const aboutMe = require('./prompts').getPersonalContext();
+    if (aboutMe) parts.push(aboutMe.trim());
+    for (const doc of docsOfKind('resume').slice(0, 1)) parts.push(`CV "${doc.name}":\n${doc.text.slice(0, 7000)}`);
+    for (const doc of docsOfKind('job_description').slice(0, 1)) parts.push(`JOB DESCRIPTION "${doc.name}":\n${doc.text.slice(0, 5000)}`);
+    const bg = String(prefs.selectedLanguage || '').startsWith('bg');
+    return { text: parts.join('\n\n=====\n\n'), bg, honesty: prefs.answerHonesty === 'confident' ? 'confident' : 'strict' };
+}
+
+async function chatWithFallback(messages, { maxTokens = 1500, temperature = 0.3 } = {}) {
+    let target = textTarget();
+    const tried = [];
+    for (;;) {
+        try {
+            return await streamChat({ ...target, maxTokens, temperature, messages });
+        } catch (error) {
+            tried.push(target.providerId);
+            const next = error.status === 429 ? findFallback('text', tried) : null;
+            if (!next) throw error;
+            target = next;
+        }
+    }
+}
+
+async function rehearsalQuestions() {
+    const material = callMaterial();
+    if (!material.text) throw new Error('Load a set in Job Instructions or fill About me first, so the questions fit the call');
+    const raw = await chatWithFallback(
+        [
+            {
+                role: 'system',
+                content: `You are the interviewer / recruiter / other party of the call described below, and you are questioning the USER (the candidate described in ABOUT ME and the CV). Write the 8 questions YOU would ask THE USER, addressed to them ("you"), about them - never questions the user would ask you, and ignore any "Ask:" lines in the instructions. Write the 8 questions most likely to be asked, in the order a real call would go: 1 opener, 4 about the role and the user's experience (pick the ones where the user's CV is weakest against the requirements too), 1 behavioral, 1 about motivation, 1 about salary/availability/formalities. Write them ${material.bg ? 'in Bulgarian, the way a recruiter from Varna would ask them' : 'in natural spoken English'}. Return ONLY JSON: {"questions":[{"q":"the question","focus":"what a good answer must show, 6-12 words"}]}`,
+            },
+            { role: 'user', content: material.text },
+        ],
+        { maxTokens: 1500, temperature: 0.5 }
+    );
+    const json = parseJson(raw);
+    const questions = (json.questions || []).filter(q => q && q.q).slice(0, 10);
+    if (!questions.length) throw new Error('No questions came back, try again');
+    return { questions, bg: material.bg };
+}
+
+async function rehearsalTranscribe({ pcmBase64 }) {
+    const { transcribe } = require('./providers');
+    const pcm16k = Buffer.from(String(pcmBase64 || ''), 'base64');
+    if (pcm16k.length < 16000) throw new Error('The recording is too short');
+    const { providerId, model } = resolveRole('stt');
+    const prefs = getPreferences();
+    const language = String(prefs.selectedLanguage || 'en-US').split('-')[0];
+    const text = (await transcribe({ providerId, model, pcm16k, language })).trim();
+    if (text.replace(/[^\p{L}\p{N}]/gu, '').length < 2) throw new Error('Nothing was heard. Check the microphone and speak a bit longer.');
+    return text;
+}
+
+async function rehearsalFeedback({ question, focus, answer }) {
+    const material = callMaterial();
+    const raw = await chatWithFallback(
+        [
+            {
+                role: 'system',
+                content: `You coach the user after a practice answer for the call described below. Be direct and specific, like a good recruiter friend. Compare the answer with the user's real facts (ABOUT ME, CV, call instructions).
+Return ONLY JSON: {"score": 1-5, "good": "what worked, one sentence", "missing": "what a strong answer needed and the user left out, one or two sentences", "unsure": "words or moments that sounded unsure or vague, or empty", "notTrue": "anything the user said that their facts do not support (invented or exaggerated), or empty", "better": "a better answer the user could say, 2-4 spoken sentences, using ONLY their real facts${material.honesty === 'confident' ? ', framed confidently' : ''}"}
+STRICT: "missing" and "better" must never add a tool, model name, version, employer, number or result that the user's facts do not contain. If the facts lack what the question asks for, "better" says so honestly in one short clause and bridges to the closest real experience.
+Write every field ${material.bg ? 'in Bulgarian' : 'in English'}.`,
+            },
+            {
+                role: 'user',
+                content: `${material.text}\n\n=====\n\nQUESTION: ${question}\nA GOOD ANSWER MUST SHOW: ${focus || '-'}\nTHE USER'S ANSWER (speech transcript): ${answer}`,
+            },
+        ],
+        { maxTokens: 1200, temperature: 0.2 }
+    );
+    const json = parseJson(raw);
+    const { unsupportedClaims } = require('./grounding');
+    const check = unsupportedClaims(answer, question);
+    // The suggested answer is checked too: a coach that invents facts is worse than none
+    const betterCheck = json.better ? unsupportedClaims(json.better, question) : [];
+    return { ...json, unsupported: check, betterUnsupported: betterCheck };
+}
+
 // ── Role Insight ──
 
 async function roleInsight({ jobText, resumeText }) {
@@ -298,6 +384,24 @@ function setupInsightsIpcHandlers() {
                 examples: (Array.isArray(examples) ? examples : [])
                     .filter(e => e && typeof e.text === 'string')
                     .map(e => ({ name: String(e.name || '').slice(0, 60), text: e.text })),
+            })
+        )
+    );
+    ipcMain.handle(
+        'insights:rehearse-questions',
+        wrap(() => rehearsalQuestions())
+    );
+    ipcMain.handle(
+        'insights:rehearse-transcribe',
+        wrap(({ pcmBase64 }) => rehearsalTranscribe({ pcmBase64 }))
+    );
+    ipcMain.handle(
+        'insights:rehearse-feedback',
+        wrap(({ question, focus, answer }) =>
+            rehearsalFeedback({
+                question: String(question || '').slice(0, 600),
+                focus: String(focus || '').slice(0, 200),
+                answer: String(answer || '').slice(0, 6000),
             })
         )
     );

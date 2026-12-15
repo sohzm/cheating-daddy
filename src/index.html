@@ -4,7 +4,39 @@
         <meta http-equiv="content-security-policy" content="script-src 'self' 'unsafe-inline'" />
         <title>Screen and Audio Capture</title>
         <style>
+            /* Inter (SIL Open Font License, see assets/fonts/Inter-LICENSE.txt), bundled so it works offline */
+            @font-face {
+                font-family: 'Inter';
+                font-style: normal;
+                font-display: swap;
+                font-weight: 100 900;
+                src: url('assets/fonts/inter-cyrillic-wght-normal.woff2') format('woff2-variations');
+                unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+            }
+            @font-face {
+                font-family: 'Inter';
+                font-style: normal;
+                font-display: swap;
+                font-weight: 100 900;
+                src: url('assets/fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+                unicode-range:
+                    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122,
+                    U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+            }
+
             :root {
+                /* Colour accents: each part of the app has its own, so you always know where you are */
+                --c-blue: #6ea8ff;
+                --c-violet: #a78bfa;
+                --c-green: #34d399;
+                --c-amber: #fbbf24;
+                --c-pink: #f472b6;
+                --c-teal: #2dd4bf;
+                --grad-primary: linear-gradient(135deg, #7c6cff 0%, #5b8cff 100%);
+                --grad-primary-hover: linear-gradient(135deg, #8d7fff 0%, #6c99ff 100%);
+                --glow-primary: 0 6px 20px -6px rgba(110, 120, 255, 0.55);
+                --panel-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -16px rgba(0, 0, 0, 0.6);
+
                 /* Backgrounds */
                 --bg-app: #0a0a0a;
                 --bg-surface: #111111;
@@ -30,7 +62,7 @@
                 --danger: #ef4444;
 
                 /* Typography */
-                --font: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+                --font: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
                 --font-mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
                 --font-size-xs: 11px;
                 --font-size-sm: 13px;

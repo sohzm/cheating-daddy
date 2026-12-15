@@ -5,6 +5,37 @@ export class HistoryView extends LitElement {
     static styles = [
         unifiedPageStyles,
         css`
+            .stories-box {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                padding: 12px 14px;
+                margin-bottom: 12px;
+                border-radius: 12px;
+                border: 1px solid rgba(63, 182, 139, 0.35);
+                background: rgba(63, 182, 139, 0.07);
+            }
+
+            .stories-title {
+                font-size: var(--font-size-sm);
+                font-weight: 600;
+                color: var(--text-primary);
+            }
+
+            .story {
+                display: flex;
+                gap: 8px;
+                align-items: flex-start;
+                font-size: var(--font-size-sm);
+                line-height: 1.45;
+                color: var(--text-secondary);
+                cursor: pointer;
+            }
+
+            .story input {
+                margin-top: 3px;
+            }
+
             .unified-page {
                 overflow-y: hidden;
             }
@@ -439,6 +470,7 @@ export class HistoryView extends LitElement {
     ];
 
     static properties = {
+        _stories: { state: true },
         sessions: { type: Array },
         selectedSession: { type: Object },
         selectedSessionId: { type: String },
@@ -799,6 +831,66 @@ export class HistoryView extends LitElement {
 
     // ── Rendering ──
 
+    async findStories() {
+        const s = this.selectedSession;
+        this._stories = { busy: true, items: [], picked: new Set(), msg: '' };
+        const result = await cheatingDaddy.api.invoke('notes:new-stories', s.sessionId);
+        if (!result.success) return (this._stories = { items: [], picked: new Set(), msg: result.error });
+        const items = result.data;
+        this._stories = {
+            items,
+            picked: new Set(items.map((_, i) => i)),
+            msg: items.length ? '' : 'Nothing new: everything you said is already in About me.',
+        };
+    }
+
+    async addStories() {
+        const st = this._stories;
+        const items = st.items.filter((_, i) => st.picked.has(i));
+        if (!items.length) return;
+        const result = await cheatingDaddy.api.invoke('notes:add-to-about-me', items);
+        this._stories = {
+            items: [],
+            picked: new Set(),
+            msg: result.success ? `Added ${result.data} to About me → What to say about me` : result.error,
+        };
+    }
+
+    renderStories() {
+        const st = this._stories;
+        if (!st) return '';
+        return html`<div class="stories-box">
+            <div class="stories-title">New stories from this call</div>
+            ${st.busy ? html`<span class="action-message">Reading what you said...</span>` : ''}
+            ${st.items.map(
+                (item, i) =>
+                    html`<label class="story">
+                        <input
+                            type="checkbox"
+                            .checked=${st.picked.has(i)}
+                            @change=${e => {
+                                const picked = new Set(st.picked);
+                                e.target.checked ? picked.add(i) : picked.delete(i);
+                                this._stories = { ...st, picked };
+                            }}
+                        />
+                        <span>${item}</span>
+                    </label>`
+            )}
+            ${
+                st.items.length
+                    ? html`<div class="detail-actions">
+                          <button class="action-btn primary" ?disabled=${!st.picked.size} @click=${() => this.addStories()}>
+                              Add ${st.picked.size} to About me
+                          </button>
+                          <button class="action-btn" @click=${() => (this._stories = null)}>Close</button>
+                      </div>`
+                    : ''
+            }
+            ${st.msg ? html`<span class="action-message">${st.msg}</span>` : ''}
+        </div>`;
+    }
+
     renderNotesTab() {
         const s = this.selectedSession;
         if (this._editing) {
@@ -823,6 +915,7 @@ export class HistoryView extends LitElement {
                       </div>`
                     : ''
             }
+            ${this.renderStories()}
             ${s.notepad ? html`<div class="context-row"><span class="context-key">My notes</span><span class="context-value">${s.notepad}</span></div>` : ''}
             ${
                 s.notes?.markdown
@@ -1079,6 +1172,17 @@ export class HistoryView extends LitElement {
                         : ''
                 }
                 ${s.notes?.markdown ? html`<button class="action-btn" ?disabled=${this._notesBusy} @click=${() => this.improveNotes()}>Improve with AI</button>` : ''}
+                ${
+                    s.kind !== 'manual'
+                        ? html`<button
+                              class="action-btn"
+                              title="Facts and stories you told in this call that About me does not have yet"
+                              @click=${() => this.findStories()}
+                          >
+                              New stories → About me
+                          </button>`
+                        : ''
+                }
                 <input class="control" id="focusInput" style="max-width:220px" placeholder="Focus / instruction (optional)" />
                 <button class="action-btn" @click=${() => this.startEdit()}>Edit</button>
                 <button class="action-btn" @click=${() => this.copyNotes()}>Copy</button>

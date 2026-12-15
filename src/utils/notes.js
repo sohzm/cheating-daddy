@@ -95,6 +95,48 @@ ${body}`;
     };
 }
 
+/**
+ * Stories and facts the user told in the call (their own [You] lines only) that About me does not have yet.
+ * The user picks which ones to add, so nothing goes into the profile unseen.
+ */
+async function findNewStories(sessionId) {
+    const session = getSession(sessionId);
+    if (!session) throw new Error('Session not found');
+    const mine = (session.transcript || []).filter(e => e.speaker === 'you').map(e => e.text);
+    if (mine.join(' ').length < 80)
+        throw new Error('Your own voice is not in this transcript (use Speaker + Mic), so there is nothing of yours to add');
+    const about = Object.values(getPreferences().personalProfile || {}).join('\n');
+    const { providerId, model } = requireTextProvider();
+    const raw = await streamChat({
+        providerId,
+        model,
+        temperature: 0,
+        maxTokens: 1200,
+        messages: [
+            {
+                role: 'system',
+                content:
+                    'From what THE USER said in a call (their lines only), list facts and short stories about their own experience that are NOT already in their profile: achievements, examples, numbers, tools they used. Only what they clearly stated about themselves; never infer or embellish, keep their numbers exact. Each item one line, first person, max 30 words, in the language they spoke. Skip anything already covered by the profile. Return ONLY JSON: {"items": ["..."]} (empty list if none).',
+            },
+            {
+                role: 'user',
+                content: `PROFILE (About me):\n${about.slice(0, 8000) || '(empty)'}\n\nWHAT THE USER SAID:\n${mine.join('\n').slice(0, 12000)}`,
+            },
+        ],
+    });
+    const json = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+    return (json.items || []).map(String).filter(Boolean).slice(0, 12);
+}
+
+function addToAboutMe(items) {
+    const prefs = getPreferences();
+    const profile = { ...(prefs.personalProfile || {}) };
+    const lines = items.map(i => `- ${String(i).replace(/^-\s*/, '').slice(0, 300)}`);
+    profile.say = [String(profile.say || '').trim(), ...lines].filter(Boolean).join('\n');
+    require('../storage').updatePreference('personalProfile', profile);
+    return lines.length;
+}
+
 async function generateNotes(sessionId, options = {}) {
     const result = await writeNotes(sessionId, options);
     const session = getSession(sessionId);
@@ -367,6 +409,14 @@ function setupNotesIpcHandlers() {
     ipcMain.handle(
         'notes:generate',
         wrap((sessionId, focus) => generateNotes(id(sessionId), { focus: typeof focus === 'string' ? focus.slice(0, 500) : '' }))
+    );
+    ipcMain.handle(
+        'notes:new-stories',
+        wrap(sessionId => findNewStories(id(sessionId)))
+    );
+    ipcMain.handle(
+        'notes:add-to-about-me',
+        wrap(items => addToAboutMe((Array.isArray(items) ? items : []).filter(i => typeof i === 'string').slice(0, 12)))
     );
     ipcMain.handle(
         'notes:preview',

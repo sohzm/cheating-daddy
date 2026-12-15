@@ -171,14 +171,48 @@ export class CheatingDaddyApp extends LitElement {
             text-align: left;
         }
 
+        .nav-item {
+            position: relative;
+        }
+
+        .nav-item svg {
+            color: var(--nav-c, currentColor);
+            opacity: 0.85;
+        }
+
         .nav-item:hover {
             color: var(--text-primary);
-            background: var(--bg-hover);
+            background: color-mix(in srgb, var(--nav-c, #fff) 8%, transparent);
         }
 
         .nav-item.active {
             color: var(--text-primary);
-            background: var(--bg-elevated);
+            background: color-mix(in srgb, var(--nav-c, #fff) 15%, transparent);
+            font-weight: var(--font-weight-semibold);
+        }
+
+        .nav-item.active svg {
+            opacity: 1;
+        }
+
+        .nav-item.active::before {
+            content: '';
+            position: absolute;
+            left: -8px;
+            top: 8px;
+            bottom: 8px;
+            width: 3px;
+            border-radius: 3px;
+            background: var(--nav-c, var(--accent));
+        }
+
+        .sidebar-brand h1 {
+            background: var(--grad-primary);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            font-size: 15px;
+            font-weight: 700;
         }
 
         .nav-item svg {
@@ -728,6 +762,18 @@ export class CheatingDaddyApp extends LitElement {
         await cheatingDaddy.storage.updatePreference('selectedProfile', profile);
     }
 
+    /** A saved instruction set is a "call pack": instructions + profile + language + honesty mode, switched together. */
+    async applyPack(entry) {
+        if (!entry) return;
+        await cheatingDaddy.storage.updatePreference('customPrompt', entry.text);
+        const pack = entry.pack || {};
+        if (pack.profile) await this.handleProfileChange(pack.profile);
+        if (pack.language) await this.handleLanguageChange(pack.language);
+        if (pack.answerHonesty) await cheatingDaddy.storage.updatePreference('answerHonesty', pack.answerHonesty);
+        await cheatingDaddy.storage.updatePreference('activePack', entry.name);
+        this.requestUpdate();
+    }
+
     async handleLanguageChange(language) {
         this.selectedLanguage = language;
         await cheatingDaddy.storage.updatePreference('selectedLanguage', language);
@@ -805,6 +851,8 @@ export class CheatingDaddyApp extends LitElement {
                     <main-view
                         .selectedProfile=${this.selectedProfile}
                         .onProfileChange=${p => this.handleProfileChange(p)}
+                        .onApplyPack=${entry => this.applyPack(entry)}
+                        .selectedLanguage=${this.selectedLanguage}
                         .onStart=${() => this.handleStart()}
                         .onExternalLink=${url => this.handleExternalLinkClick(url)}
                         .whisperDownloading=${this._whisperDownloading}
@@ -817,7 +865,10 @@ export class CheatingDaddyApp extends LitElement {
                 return html`
                     <ai-customize-view
                         .selectedProfile=${this.selectedProfile}
+                        .selectedLanguage=${this.selectedLanguage}
                         .onProfileChange=${p => this.handleProfileChange(p)}
+                        .onLanguageChange=${l => this.handleLanguageChange(l)}
+                        .onApplyPack=${entry => this.applyPack(entry)}
                     ></ai-customize-view>
                 `;
 
@@ -881,6 +932,7 @@ export class CheatingDaddyApp extends LitElement {
         const items = [
             {
                 id: 'main',
+                color: 'var(--c-blue)',
                 label: 'Home',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -893,6 +945,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'ai-customize',
+                color: 'var(--c-amber)',
                 label: 'Job Instructions',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <path
@@ -907,6 +960,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'prep',
+                color: 'var(--c-green)',
                 label: 'About me & Prep',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -917,6 +971,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'modes',
+                color: 'var(--c-violet)',
                 label: 'Modes & Skills',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -927,6 +982,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'history',
+                color: 'var(--c-teal)',
                 label: 'Notes',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -939,6 +995,7 @@ export class CheatingDaddyApp extends LitElement {
             },
             {
                 id: 'customize',
+                color: 'var(--c-pink)',
                 label: 'Settings',
                 icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                     <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -954,6 +1011,7 @@ export class CheatingDaddyApp extends LitElement {
         // Help sits at the bottom, under the version
         const helpItem = {
             id: 'help',
+            color: 'var(--c-blue)',
             label: 'Help',
             icon: html`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
                 <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
@@ -973,6 +1031,7 @@ export class CheatingDaddyApp extends LitElement {
                         item => html`
                             <button
                                 class="nav-item ${this.currentView === item.id ? 'active' : ''}"
+                                style="--nav-c: ${item.color}"
                                 @click=${() => this.navigate(item.id)}
                                 title=${item.label}
                             >
@@ -1003,6 +1062,7 @@ export class CheatingDaddyApp extends LitElement {
                     }
                     <button
                         class="nav-item ${this.currentView === helpItem.id ? 'active' : ''}"
+                        style="--nav-c: ${helpItem.color}"
                         @click=${() => this.navigate(helpItem.id)}
                         title=${helpItem.label}
                     >

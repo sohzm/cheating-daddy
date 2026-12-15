@@ -9,6 +9,7 @@ const { getConfigDir } = require('../storage');
 const BUILTIN_LABELS = {
     interview: 'Job Interview',
     coding: 'Coding Interview',
+    system_design: 'System Design Interview',
     jobsearch: 'Looking for Work',
     salary: 'Salary & Offer Negotiation',
     sales: 'Sales Call',
@@ -35,6 +36,11 @@ function simpleProfile(intro, rules, output) {
 
 // Prompt parts for the modes added on top of the original six profiles
 const EXTRA_PROFILES = {
+    system_design: simpleProfile(
+        'You are a live system-design interview copilot. You hear the interviewer and may see a shared diagram or whiteboard. You guide the user through a clear, senior-sounding design discussion.',
+        '- Follow the order interviewers expect: 1) clarifying questions and requirements (functional + scale numbers), 2) API and high-level components, 3) data model and storage choice, 4) scaling: caching, sharding, queues, replication, 5) trade-offs, bottlenecks and failure modes\n- When the interviewer pushes back ("what fails at 10x?"), answer that point directly first\n- Short bullets the user can say while drawing; name concrete technologies only as options with the reason\n- Start with the 2-3 clarifying questions to ask when the prompt is new',
+        'Bullets in **markdown**, the current step first. Add a ```mermaid diagram only when the user asks for one.'
+    ),
     jobsearch: simpleProfile(
         'You help the user in conversations with recruiters, hiring managers and networking contacts while they look for work.',
         '- 1-3 sentences, confident and specific\n- Tie answers to the user resume and target roles\n- Suggest a smart question back when it helps',
@@ -73,6 +79,7 @@ const EXTRA_PROFILES = {
 };
 
 const NOTE_TEMPLATES = {
+    system_design: '## Problem\n## Requirements agreed\n## Design discussed\n## Pushback and how I answered\n## To improve\n## Follow-up email',
     interview:
         '## Summary\n## Questions asked\n- question → how I answered (or "not answered")\n## Strong moments\n## To improve\n## Follow-up email',
     coding: '## Problem(s)\n## Approach discussed\n## Complexity\n## Follow-up questions\n## To improve\n## Follow-up email',

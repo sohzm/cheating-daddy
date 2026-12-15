@@ -260,6 +260,20 @@ function getAnswerStyleInstructions() {
         advanced: 'Use rich, precise vocabulary (about CEFR C1).',
     }[prefs.vocabLevel];
     if (vocab) lines.push(vocab);
+    if (prefs.answerHonesty === 'confident') {
+        lines.push(
+            "CONFIDENT MODE: present the user's REAL experience in the strongest honest light. Lead with results, use confident words (built, owned, delivered) only where the facts support them, connect transferable skills to what is asked. For a gap say something like: \"I haven't used X in production, but I did Y, which works the same way, and I'd be productive with X within a few weeks.\" Never sound unsure or apologetic. Still never invent employers, job titles, dates, numbers, tools, projects or results."
+        );
+    } else {
+        lines.push(
+            'HONEST MODE: every fact about the user (jobs, tools, projects, numbers, results) must come from ABOUT ME, the CV or the call instructions. Never add a tool, number or achievement they do not state, and never upgrade a claim (used -> built, helped -> led). If asked about something the user has not done, say so in one short sentence and bridge to the closest real experience.'
+        );
+    }
+    if (prefs.leadLine !== false) {
+        lines.push(
+            'Start every spoken answer with one short sentence the user can say immediately, in **bold**, then the rest. (Not for code-only answers.)'
+        );
+    }
     if (prefs.humanPersona !== false) {
         lines.push(
             'Sound like a real person speaking, not a chatbot: no preambles ("Great question", "Certainly", "As an AI"), no lectures, no disclaimers. Use first person and contractions. Be concrete.'

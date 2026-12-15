@@ -60,7 +60,52 @@ export class AssistantView extends LitElement {
             color: var(--text-primary);
         }
 
+        /* Coach nudge */
+        .nudge {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            margin: 0 0 8px;
+            padding: 8px 10px;
+            border-radius: 10px;
+            background: rgba(122, 162, 255, 0.12);
+            border: 1px solid rgba(122, 162, 255, 0.35);
+            color: var(--text-primary);
+            font-size: 12.5px;
+            line-height: 1.45;
+        }
+
+        .nudge-text {
+            flex: 1;
+        }
+
+        .nudge-x {
+            border: none;
+            background: none;
+            color: var(--text-muted);
+            font-size: 16px;
+            cursor: pointer;
+            padding: 0 2px;
+        }
+
+        /* Bold first line: the sentence to say right away stands out */
+        .chat-msg.a > p:first-child > strong:first-child {
+            font-size: 1.06em;
+            color: #ffffff;
+        }
+
         /* ── Chat view ── */
+        .chat-check {
+            margin-top: 8px;
+            padding: 5px 9px;
+            border-radius: 7px;
+            background: rgba(245, 166, 35, 0.12);
+            border: 1px solid rgba(245, 166, 35, 0.35);
+            color: #f5c26b;
+            font-size: 11.5px;
+            line-height: 1.4;
+        }
+
         .response-container.chat {
             padding: var(--space-sm) var(--space-md) var(--space-md);
         }
@@ -81,8 +126,8 @@ export class AssistantView extends LitElement {
         .chat-msg.q {
             align-self: flex-start;
             margin-top: 6px;
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.06);
+            background: rgba(110, 168, 255, 0.08);
+            border: 1px solid rgba(110, 168, 255, 0.2);
             border-bottom-left-radius: 4px;
             color: var(--text-secondary);
             font-size: 0.86em;
@@ -90,13 +135,14 @@ export class AssistantView extends LitElement {
 
         .chat-msg.a {
             align-self: flex-end;
-            background: rgba(255, 255, 255, 0.1);
-            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: linear-gradient(135deg, rgba(124, 108, 255, 0.16), rgba(91, 140, 255, 0.1));
+            border: 1px solid rgba(124, 108, 255, 0.32);
             border-bottom-right-radius: 4px;
         }
 
         .chat-msg.a.live {
-            border-color: rgba(255, 255, 255, 0.3);
+            border-color: rgba(124, 108, 255, 0.65);
+            box-shadow: 0 0 0 3px rgba(124, 108, 255, 0.12);
         }
 
         .chat-msg.a > :first-child {
@@ -112,7 +158,7 @@ export class AssistantView extends LitElement {
             font-weight: 600;
             letter-spacing: 0.5px;
             text-transform: uppercase;
-            color: var(--text-muted);
+            color: var(--c-blue);
             margin-bottom: 2px;
         }
 
@@ -798,6 +844,7 @@ export class AssistantView extends LitElement {
         _chatView: { state: true },
         _viewRequestId: { state: true },
         _paused: { state: true },
+        _nudge: { state: true },
         _latency: { state: true },
         _attachments: { state: true },
         _skills: { state: true },
@@ -1056,6 +1103,11 @@ export class AssistantView extends LitElement {
                     this._notepad = '';
                 }),
                 api.on('pause-state', paused => (this._paused = !!paused)),
+                api.on('coach-nudge', nudge => {
+                    this._nudge = nudge;
+                    clearTimeout(this._nudgeTimer);
+                    this._nudgeTimer = setTimeout(() => (this._nudge = null), 25000);
+                }),
                 api.on('latency-trace', trace => (this._latency = trace)),
             ];
             api.invoke('fast-get-requests')
@@ -1447,6 +1499,16 @@ export class AssistantView extends LitElement {
         return String(text || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     }
 
+    _renderNudge() {
+        const n = this._nudge;
+        if (!n) return '';
+        return html`<div class="nudge">
+            <span class="nudge-icon">💬</span>
+            <span class="nudge-text">${n.text}${n.suggestion ? html` Try: <b>${n.suggestion}</b>` : ''}</span>
+            <button class="nudge-x" title="Dismiss" @click=${() => (this._nudge = null)}>×</button>
+        </div>`;
+    }
+
     _chatHtml() {
         const items = this._requests.filter(r => r.question || r.answer);
         if (!items.length) return '<div class="chat-empty">Questions and answers will appear here as a chat.</div>';
@@ -1456,8 +1518,11 @@ export class AssistantView extends LitElement {
                 const who = { typed: 'You', vision: 'Screen', action: 'Follow-up', followup: 'Follow-up' }[r.kind] || 'Them';
                 const answer = (r.answer || '').replace(/\s*>>>[^\n]*$/, '').trim();
                 let body;
-                if (answer) body = this.renderMarkdown(answer);
-                else if (r.state === 'to_answer') body = `<button class="chip chat-answer" data-answer="${this._escape(r.id)}">Answer</button>`;
+                if (answer) {
+                    body = this.renderMarkdown(answer);
+                    if (r.unsupported?.length && r.state === 'answered')
+                        body += `<div class="chat-check" title="These words are not in your About me, CV or instructions. Check them before you say them.">⚠ Not in your CV: ${this._escape(r.unsupported.join(', '))}</div>`;
+                } else if (r.state === 'to_answer') body = `<button class="chip chat-answer" data-answer="${this._escape(r.id)}">Answer</button>`;
                 else body = `<span class="chat-wait">${waiting[r.state] || '...'}</span>`;
                 return `<div class="chat-msg q"><div class="chat-who">${who}</div>${this._escape(r.question)}</div>
                     <div class="chat-msg a ${r.state === 'generating' ? 'live' : ''}">${body}</div>`;
@@ -1751,7 +1816,7 @@ export class AssistantView extends LitElement {
                     : ''
             }
             ${this._renderLatency()} ${this._renderFollowUps()} ${this._renderRequests()} ${this._renderTranscript()} ${this._renderQuickActions()}
-            ${this._renderComposerExtras()}
+            ${this._renderComposerExtras()} ${this._renderNudge()}
 
             <div class="input-bar" @dragover=${e => e.preventDefault()} @drop=${e => this.handleDrop(e)}>
                 ${

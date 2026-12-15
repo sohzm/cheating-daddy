@@ -139,6 +139,20 @@ function looksLikeQuestion(text) {
     );
 }
 
+/** Speech that is never worth an answer: one or two words, the same word repeated, or a bare greeting/thanks. */
+function isNoise(text) {
+    const t = String(text || '')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s?]/gu, ' ')
+        .trim();
+    if (!t) return true;
+    const words = t.replace(/\?/g, ' ').split(/\s+/).filter(Boolean);
+    if (new Set(words).size <= 2 && !t.includes('?')) return true;
+    return /^(hi|hello|hey|thanks?|thank you|ok(ay)?|good|great|perfect|right|yes|no|bye|здравейте|здрасти|благодаря|мерси|добре|супер|чао)( [a-zа-я]+){0,3}$/u.test(
+        t
+    );
+}
+
 function guessCategory(text) {
     const t = text.toLowerCase();
     if (/(salary|compensation|offer|expectations|package|equity|notice period|negotiat)/.test(t)) return 'negotiation';
@@ -163,8 +177,29 @@ function persistTranscript() {
     if (sessionId) saveSession(sessionId, { transcript });
 }
 
+// ── Coach nudge: remind the user to ask a question when they have not asked one for a while ──
+const NUDGE_AFTER_MS = 5 * 60 * 1000;
+const NO_NUDGE_PROFILES = new Set(['coding', 'exam', 'lecture', 'seminar', 'presentation']);
+let lastUserQuestionAt = 0;
+let nudgeTimer = null;
+
+function checkNudge() {
+    if (!active || paused || getPreferences().coachNudges === false || NO_NUDGE_PROFILES.has(profile)) return;
+    const now = Date.now();
+    const mine = transcript.filter(e => e.speaker === 'you' && now - e.timestamp < NUDGE_AFTER_MS);
+    // Without the user's own voice in the transcript (mic off) we cannot know whether they asked anything
+    if (!mine.length || now - lastUserQuestionAt < NUDGE_AFTER_MS) return;
+    const lastAsk = [...requests]
+        .reverse()
+        .map(r => /\*{0,2}Ask:\*{0,2}\s*(.+)/i.exec(r.answer || '')?.[1])
+        .find(Boolean);
+    lastUserQuestionAt = now; // at most one nudge per 5 minutes
+    sendToRenderer('coach-nudge', { text: "You haven't asked a question for 5 minutes.", suggestion: (lastAsk || '').replace(/\*+/g, '').trim() });
+}
+
 function addTranscript(speaker, text) {
     const entry = { speaker, text, timestamp: Date.now() };
+    if (speaker === 'you' && looksLikeQuestion(text)) lastUserQuestionAt = entry.timestamp;
     transcript.push(entry);
     sendToRenderer('transcript-update', entry);
     persistTranscript();
@@ -225,6 +260,7 @@ function publicRequest(r) {
         category: r.category,
         createdAt: r.createdAt,
         latency: r.latency,
+        unsupported: r.unsupported || [],
     };
 }
 
@@ -395,6 +431,14 @@ async function answerRequest(request, controller) {
     request.answer = answer;
     request.followups = followups;
     request.state = 'answered';
+    if (getPreferences().claimCheck !== false && request.role === 'text') {
+        try {
+            const context = typeof request.content === 'string' ? request.content : request.question;
+            request.unsupported = require('./grounding').unsupportedClaims(answer, `${context}\n${request.question}`);
+        } catch (error) {
+            console.warn('[FastAI] claim check failed:', error.message);
+        }
+    }
     emitRequest(request);
     sendToRenderer(isFirst ? 'new-response' : 'update-response', answer);
     sendToRenderer('latency-trace', { requestId: request.id, sttMs: request.latency.sttMs, judgeMs: request.latency.judgeMs, ...request.latency });
@@ -548,7 +592,7 @@ async function judgeWithAi(themEntries) {
             {
                 role: 'system',
                 content:
-                    'You decide whether the latest speech from [Them] in a live call contains a question or task that [You] (the user) should answer now. Ignore small talk, rhetorical asides, statements, questions aimed at someone else, and things already answered. If [Them] is clearly mid-thought (announced a list or scenario and has not asked yet), set incomplete to true. Reply with JSON only: {"answer": boolean, "incomplete": boolean, "question": "the question rewritten clearly, merging back-to-back questions", "category": "behavioral|coding|system_design|technical|negotiation|general"}',
+                    'You decide whether the latest speech from [Them] in a live call contains a question or task that [You] (the user) should answer now. Ignore small talk, rhetorical asides, statements, questions aimed at someone else, and things already answered. Also answer false for: noise or garbled fragments (a lone word or name, repeated words, unclear audio); greetings and thanks; sound or microphone checks; and procedural instructions from an automated or AI interviewer that need an action rather than an answer ("please read the words on your screen", "finish the next step", "click continue", "we will now begin"). A practice or warm-up question that asks for an answer (e.g. "say your name and the role") is a question. If [Them] is clearly mid-thought (announced a list or scenario and has not asked yet), set incomplete to true. Reply with JSON only: {"answer": boolean, "incomplete": boolean, "question": "the question rewritten clearly, merging back-to-back questions", "category": "behavioral|coding|system_design|technical|negotiation|general"}',
             },
             { role: 'user', content: `Recent conversation:\n${context}\n\nLatest from [Them]:\n${latest}` },
         ],
@@ -563,6 +607,11 @@ async function detectRequest(retriesLeft) {
     const themEntries = entries.filter(e => e.speaker === 'them');
     if (themEntries.length === 0) return;
     const combined = themEntries.map(e => e.text).join(' ');
+    if (isNoise(combined)) {
+        unanswered = unanswered.filter(e => !entries.includes(e));
+        status('Listening...');
+        return;
+    }
 
     let question = combined;
     let category = guessCategory(combined);
@@ -640,6 +689,9 @@ async function initializeFastSession(sessionProfile, customPrompt, languageCode)
         queue = [];
         paused = false;
         channelState = { them: freshChannel(), you: freshChannel() };
+        lastUserQuestionAt = Date.now();
+        clearInterval(nudgeTimer);
+        nudgeTimer = setInterval(checkNudge, 30 * 1000);
 
         initializeNewSession(sessionProfile, customPrompt);
         active = true;
@@ -889,6 +941,7 @@ function getRequests() {
 
 function closeFastSession() {
     active = false;
+    clearInterval(nudgeTimer);
     paused = false;
     clearTimeout(debounceTimer);
     processing?.controller.abort();

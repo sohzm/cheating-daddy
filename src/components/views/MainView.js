@@ -731,6 +731,58 @@ export class MainView extends LitElement {
             line-height: 1.4;
         }
 
+        /* Call pack picker above Start */
+        .pack-picker {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            height: 40px;
+            padding: 0 6px 0 14px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            background: var(--bg-surface);
+        }
+
+        .pack-label {
+            font-size: var(--font-size-xs);
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        .pack-picker select.pack-select {
+            flex: 1;
+            min-width: 0;
+            height: 30px;
+            padding: 0 24px 0 6px;
+            line-height: 30px;
+            box-shadow: none;
+            outline: none;
+            border: none;
+            background: transparent;
+            color: var(--text-primary);
+            font-family: var(--font);
+            font-size: var(--font-size-sm);
+            font-weight: var(--font-weight-medium);
+            cursor: pointer;
+        }
+
+        .pack-picker select.pack-select:hover,
+        .pack-picker select.pack-select:focus {
+            background-color: rgba(255, 255, 255, 0.04);
+            border-radius: 8px;
+        }
+
+        .pack-select option {
+            background: var(--bg-surface);
+        }
+
+        .pack-meta {
+            font-size: var(--font-size-xs);
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
         /* ── One Settings menu around all mode sections ── */
         .settings-group {
             border: 1px solid var(--border);
@@ -876,12 +928,15 @@ export class MainView extends LitElement {
         }
 
         .start-button {
-            height: 46px;
-            border-radius: var(--radius-md);
+            height: 48px;
+            border-radius: 12px;
             letter-spacing: 0.1px;
+            background: var(--grad-primary);
+            color: #ffffff;
+            font-size: 15px;
             box-shadow:
-                0 1px 0 rgba(255, 255, 255, 0.35) inset,
-                0 6px 20px rgba(0, 0, 0, 0.35);
+                0 1px 0 rgba(255, 255, 255, 0.25) inset,
+                var(--glow-primary);
             transition:
                 transform var(--transition),
                 box-shadow var(--transition),
@@ -891,9 +946,45 @@ export class MainView extends LitElement {
         .start-button:hover {
             opacity: 1;
             transform: translateY(-1px);
+            background: var(--grad-primary-hover);
             box-shadow:
-                0 1px 0 rgba(255, 255, 255, 0.35) inset,
-                0 10px 28px rgba(0, 0, 0, 0.45);
+                0 1px 0 rgba(255, 255, 255, 0.25) inset,
+                0 12px 30px -6px rgba(110, 120, 255, 0.75);
+        }
+
+        .start-button .shortcut-hint {
+            opacity: 0.75;
+        }
+
+        .page-title .mode-suffix {
+            opacity: 1;
+            background: var(--grad-primary);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .settings-icon {
+            background: rgba(124, 108, 255, 0.16) !important;
+            color: var(--c-violet) !important;
+        }
+
+        .pack-picker {
+            border-color: rgba(52, 211, 153, 0.28) !important;
+            background: rgba(52, 211, 153, 0.06) !important;
+        }
+
+        .pack-label {
+            color: var(--c-green) !important;
+            font-weight: 600;
+        }
+
+        .config-section[open] {
+            border-color: rgba(124, 108, 255, 0.3);
+        }
+
+        .config-section[open] > .config-summary .config-summary-title {
+            color: var(--c-violet);
         }
 
         .start-button:active {
@@ -969,6 +1060,8 @@ export class MainView extends LitElement {
         onExternalLink: { type: Function },
         selectedProfile: { type: String },
         onProfileChange: { type: Function },
+        onApplyPack: { type: Function },
+        selectedLanguage: { type: String },
         isInitializing: { type: Boolean },
         whisperDownloading: { type: Boolean },
         downloadProgress: { type: Object },
@@ -1604,6 +1697,10 @@ export class MainView extends LitElement {
                                 ['intermediate', 'Professional (B2)'],
                                 ['advanced', 'Advanced (C1)'],
                             ])}
+                            ${this._renderPrefSelect('answerHonesty', 'About your experience', 'strict', [
+                                ['strict', 'Honest: only facts from About me and CV'],
+                                ['confident', 'Confident: strongest framing of real facts'],
+                            ])}
                             ${this._renderPrefSelect('sttLanguageMode', 'Spoken language', 'session', [
                                 ['session', 'Use the session language'],
                                 ['auto', 'Detect automatically (mixed languages)'],
@@ -1617,6 +1714,17 @@ export class MainView extends LitElement {
                                 <span class="config-checkbox-text">
                                     <span class="config-summary-title">Sound human</span>
                                     <span class="config-summary-description">No chatbot phrases, first person, contractions</span>
+                                </span>
+                            </label>
+                            <label class="config-checkbox">
+                                <input
+                                    type="checkbox"
+                                    .checked=${this._pref('leadLine', true) !== false}
+                                    @change=${e => this._setPref('leadLine', e.target.checked)}
+                                />
+                                <span class="config-checkbox-text">
+                                    <span class="config-summary-title">Bold first line</span>
+                                    <span class="config-summary-description">Each answer opens with one sentence you can say right away</span>
                                 </span>
                             </label>
                             <label class="config-checkbox">
@@ -1756,7 +1864,8 @@ export class MainView extends LitElement {
                     </details>
                 `
             )}
-            ${this._startError ? html`<div class="start-error">${this._startError}</div>` : ''} ${this._renderStartButton()} ${this._renderDivider()}
+            ${this._renderPackPicker()} ${this._startError ? html`<div class="start-error">${this._startError}</div>` : ''}
+            ${this._renderStartButton()} ${this._renderDivider()}
 
             <div class="mode-links">
                 <button class="mode-link" @click=${() => this._saveMode('local')}>Use local AI</button>
@@ -1797,6 +1906,37 @@ export class MainView extends LitElement {
                 </summary>
                 <div class="settings-body">${content}</div>
             </details>
+        `;
+    }
+
+    /** Quick switch of the whole call pack (instructions + profile + language + mode) right before starting. */
+    _renderPackPicker() {
+        const saved = Array.isArray(this._prefs.savedInstructions) ? this._prefs.savedInstructions : [];
+        if (!saved.length) return '';
+        const same = (a, b) => (a || '').trim() === (b || '').trim();
+        const current = saved.find(s => same(s.text, this._prefs.customPrompt));
+        const honest = this._prefs.answerHonesty === 'confident' ? 'Confident' : 'Honest';
+        return html`
+            <div
+                class="pack-picker"
+                title="Pick a saved set from Job Instructions: its instructions, profile, language and Honest/Confident mode switch together"
+            >
+                <span class="pack-label">Call setup</span>
+                <select
+                    class="pack-select"
+                    @change=${async e => {
+                        const entry = saved.find(s => s.name === e.target.value);
+                        if (!entry || !this.onApplyPack) return;
+                        await this.onApplyPack(entry);
+                        this._prefs = await cheatingDaddy.storage.getPreferences();
+                        this.requestUpdate();
+                    }}
+                >
+                    ${current ? '' : html`<option selected value="">Unsaved instructions</option>`}
+                    ${saved.map(s => html`<option value=${s.name} ?selected=${current && current.name === s.name}>${s.name}</option>`)}
+                </select>
+                <span class="pack-meta">${this.selectedProfile} · ${this.selectedLanguage || this._prefs.selectedLanguage} · ${honest}</span>
+            </div>
         `;
     }
 

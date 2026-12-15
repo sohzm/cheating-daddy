@@ -7,6 +7,21 @@ export class AICustomizeView extends LitElement {
     static styles = [
         unifiedPageStyles,
         css`
+            .pack-grid {
+                display: grid;
+                grid-template-columns: 1.3fr 1.3fr 1fr;
+                gap: 12px;
+            }
+
+            .pack-grid .form-group {
+                gap: 6px;
+                min-width: 0;
+            }
+
+            .pack-grid select.control {
+                width: 100%;
+            }
+
             .unified-page {
                 height: 100%;
             }
@@ -122,6 +137,10 @@ export class AICustomizeView extends LitElement {
     static properties = {
         selectedProfile: { type: String },
         onProfileChange: { type: Function },
+        onLanguageChange: { type: Function },
+        onApplyPack: { type: Function },
+        selectedLanguage: { type: String },
+        _honesty: { state: true },
         _context: { state: true },
         _docs: { state: true },
         _pasteOpen: { state: true },
@@ -139,6 +158,10 @@ export class AICustomizeView extends LitElement {
         super();
         this.selectedProfile = 'interview';
         this.onProfileChange = () => {};
+        this.onLanguageChange = () => {};
+        this.onApplyPack = null;
+        this.selectedLanguage = 'en-US';
+        this._honesty = 'strict';
         this._context = '';
         this._docs = [];
         this._pasteOpen = false;
@@ -256,6 +279,7 @@ export class AICustomizeView extends LitElement {
         try {
             const prefs = await cheatingDaddy.storage.getPreferences();
             this._context = prefs.customPrompt || '';
+            this._honesty = prefs.answerHonesty === 'confident' ? 'confident' : 'strict';
             this._saved = Array.isArray(prefs.savedInstructions) ? prefs.savedInstructions : [];
             const current = this._saved.find(item => sameText(item.text, this._context));
             this._savedSel = current ? current.name : '';
@@ -264,6 +288,23 @@ export class AICustomizeView extends LitElement {
         } catch (error) {
             console.error('Error loading AI customize storage:', error);
         }
+    }
+
+    _languages() {
+        const view = customElements.get('customize-view');
+        try {
+            return view.prototype.getLanguages.call({});
+        } catch {
+            return [
+                { value: 'en-US', name: 'English (US)' },
+                { value: 'bg-BG', name: 'Bulgarian (Fast mode)' },
+            ];
+        }
+    }
+
+    async _setHonesty(value) {
+        this._honesty = value;
+        await cheatingDaddy.storage.updatePreference('answerHonesty', value);
     }
 
     _handleProfileChange(e) {
@@ -294,7 +335,12 @@ export class AICustomizeView extends LitElement {
         if (!name) return input?.focus();
         const exists = this._saved.some(item => item.name === name);
         if (exists && !window.confirm(`Replace the saved set "${name}"?`)) return;
-        const entry = { name, text: this._context, savedAt: Date.now() };
+        const entry = {
+            name,
+            text: this._context,
+            savedAt: Date.now(),
+            pack: { profile: this.selectedProfile, language: this.selectedLanguage, answerHonesty: this._honesty },
+        };
         await this._storeSaved([...this._saved.filter(item => item.name !== name), entry].sort((a, b) => a.name.localeCompare(b.name)));
         this._savedSel = name;
         this._loadedName = name;
@@ -307,9 +353,17 @@ export class AICustomizeView extends LitElement {
         if (!entry || sameText(entry.text, this._context)) return;
         const unsaved = this._context.trim() && !this._saved.some(item => sameText(item.text, this._context));
         if (unsaved && !window.confirm('The current instructions are not saved. Replace them anyway?')) return;
-        await this._saveContext(entry.text);
+        this._context = entry.text;
+        if (this.onApplyPack) await this.onApplyPack(entry);
+        else await this._saveContext(entry.text);
+        if (entry.pack?.answerHonesty) this._honesty = entry.pack.answerHonesty;
         this._loadedName = entry.name;
-        this._flash(`Loaded "${entry.name}"`);
+        const p = entry.pack;
+        this._flash(
+            p
+                ? `Loaded "${entry.name}": ${p.profile} · ${p.language} · ${p.answerHonesty === 'confident' ? 'Confident' : 'Honest'}`
+                : `Loaded "${entry.name}"`
+        );
     }
 
     // Any .txt or .md file becomes a saved set named after the file; no rebuild needed
@@ -477,11 +531,29 @@ export class AICustomizeView extends LitElement {
 
                     <section class="surface">
                         <div class="form-grid">
-                            <div class="form-group">
-                                <label class="form-label">Profile</label>
-                                <select class="control" .value=${this.selectedProfile} @change=${this._handleProfileChange}>
-                                    ${profiles.map(profile => html`<option value=${profile.value}>${profile.label}</option>`)}
-                                </select>
+                            <div class="pack-grid">
+                                <div class="form-group vertical">
+                                    <label class="form-label">Profile</label>
+                                    <select class="control" .value=${this.selectedProfile} @change=${this._handleProfileChange}>
+                                        ${profiles.map(profile => html`<option value=${profile.value} ?selected=${profile.value === this.selectedProfile}>${profile.label}</option>`)}
+                                    </select>
+                                </div>
+                                <div class="form-group vertical">
+                                    <label class="form-label">Language</label>
+                                    <select class="control" @change=${e => this.onLanguageChange(e.target.value)}>
+                                        ${this._languages().map(l => html`<option value=${l.value} ?selected=${l.value === this.selectedLanguage}>${l.name}</option>`)}
+                                    </select>
+                                </div>
+                                <div class="form-group vertical">
+                                    <label class="form-label">About my experience</label>
+                                    <select class="control" @change=${e => this._setHonesty(e.target.value)}>
+                                        <option value="strict" ?selected=${this._honesty !== 'confident'}>Honest</option>
+                                        <option value="confident" ?selected=${this._honesty === 'confident'}>Confident</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-help">
+                                Profile, language and this mode are saved with the instructions ("Save as"), so loading a set switches all of them.
                             </div>
                             <div class="form-group vertical">
                                 <label class="form-label">Instructions for this call</label>

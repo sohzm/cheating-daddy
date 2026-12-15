@@ -17,6 +17,141 @@ export class PrepView extends LitElement {
     static styles = [
         unifiedPageStyles,
         css`
+            /* Rehearse */
+            .reh,
+            .reh-empty {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+
+            .reh-empty {
+                align-items: flex-start;
+            }
+
+            .reh-title {
+                font-size: 16px;
+                font-weight: 600;
+                color: var(--text-primary);
+            }
+
+            .reh-top {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+            }
+
+            .reh-count {
+                font-size: var(--font-size-xs);
+                color: var(--text-muted);
+                text-transform: uppercase;
+                letter-spacing: 0.06em;
+            }
+
+            .reh-dots {
+                display: flex;
+                gap: 6px;
+                flex: 1;
+            }
+
+            .reh-dot {
+                width: 10px;
+                height: 10px;
+                border-radius: 50%;
+                border: 1px solid rgba(255, 255, 255, 0.25);
+                background: transparent;
+                padding: 0;
+                cursor: pointer;
+            }
+
+            .reh-dot.done {
+                background: var(--c-green, #3fb68b);
+                border-color: var(--c-green, #3fb68b);
+            }
+
+            .reh-dot.on {
+                outline: 2px solid var(--c-blue, #7aa2ff);
+                outline-offset: 2px;
+            }
+
+            .reh-question {
+                font-size: 18px;
+                line-height: 1.45;
+                font-weight: 600;
+                color: var(--text-primary);
+                padding: 16px 18px;
+                border-radius: 12px;
+                background: rgba(122, 162, 255, 0.08);
+                border: 1px solid rgba(122, 162, 255, 0.25);
+            }
+
+            .reh-answer {
+                resize: vertical;
+                line-height: 1.5;
+                user-select: text;
+            }
+
+            .reh-feedback {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                padding: 14px 16px;
+                border-radius: 12px;
+                border: 1px solid var(--border);
+                background: rgba(255, 255, 255, 0.02);
+            }
+
+            .reh-score {
+                font-size: 18px;
+                color: #f5c26b;
+                letter-spacing: 2px;
+            }
+
+            .fb {
+                font-size: var(--font-size-sm);
+                line-height: 1.5;
+                padding-left: 10px;
+                border-left: 3px solid var(--border);
+                color: var(--text-secondary);
+                user-select: text;
+            }
+
+            .fb b {
+                color: var(--text-primary);
+            }
+
+            .fb.good {
+                border-color: #3fb68b;
+            }
+
+            .fb.miss {
+                border-color: #7aa2ff;
+            }
+
+            .fb.unsure {
+                border-color: #b48cff;
+            }
+
+            .fb.warn {
+                border-color: #f5a623;
+                color: #f5c26b;
+            }
+
+            .fb.better {
+                border-color: #e0e0e0;
+                color: var(--text-primary);
+            }
+
+            .fb-check {
+                margin-top: 4px;
+                font-size: var(--font-size-xs);
+                color: #f5c26b;
+            }
+
+            .reh-nav {
+                justify-content: space-between;
+            }
+
             /* About me */
             .me-page {
                 display: flex;
@@ -126,9 +261,11 @@ export class PrepView extends LitElement {
             }
 
             .tab.active {
-                color: var(--text-primary);
-                background: rgba(255, 255, 255, 0.1);
-                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+                color: #ffffff;
+                background: rgba(52, 211, 153, 0.18);
+                box-shadow:
+                    0 0 0 1px rgba(52, 211, 153, 0.35) inset,
+                    0 1px 2px rgba(0, 0, 0, 0.4);
             }
 
             .btn {
@@ -249,6 +386,7 @@ export class PrepView extends LitElement {
         _meMsg: { state: true },
         _meUndo: { state: true },
         _cvDocs: { state: true },
+        _reh: { state: true },
     };
 
     constructor() {
@@ -258,6 +396,7 @@ export class PrepView extends LitElement {
         this._meMsg = '';
         this._meUndo = null;
         this._cvDocs = [];
+        this._reh = { questions: [], index: 0, bg: false, answers: {}, recording: false, busy: '' };
         this._loadMe();
         this._busy = false;
         this._error = '';
@@ -592,6 +731,217 @@ export class PrepView extends LitElement {
         `;
     }
 
+    // ── Rehearsal ──
+
+    _rehSet(patch) {
+        this._reh = { ...this._reh, ...patch };
+    }
+
+    _rehAnswer(index, patch) {
+        const answers = { ...this._reh.answers, [index]: { ...(this._reh.answers[index] || {}), ...patch } };
+        this._rehSet({ answers });
+    }
+
+    async _rehGenerate() {
+        this._rehSet({ busy: 'Writing the questions...' });
+        this._error = '';
+        try {
+            const result = await cheatingDaddy.api.invoke('insights:rehearse-questions', {});
+            if (!result.success) throw new Error(result.error);
+            this._rehSet({ questions: result.data.questions, bg: result.data.bg, index: 0, answers: {} });
+            this._rehSpeak();
+        } catch (error) {
+            this._error = String(error.message || error);
+        } finally {
+            this._rehSet({ busy: '' });
+        }
+    }
+
+    _rehSpeak() {
+        const q = this._reh.questions[this._reh.index];
+        if (!q || !window.speechSynthesis) return;
+        speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(q.q);
+        const lang = this._reh.bg ? 'bg' : 'en';
+        const voice = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().startsWith(lang));
+        if (voice) utterance.voice = voice;
+        utterance.lang = this._reh.bg ? 'bg-BG' : 'en-US';
+        speechSynthesis.speak(utterance);
+    }
+
+    _rehGo(delta) {
+        const index = Math.max(0, Math.min(this._reh.questions.length - 1, this._reh.index + delta));
+        if (index === this._reh.index) return;
+        this._rehStopRecording(true);
+        this._rehSet({ index });
+        this._rehSpeak();
+    }
+
+    async _rehRecord() {
+        if (this._reh.recording) return this._rehStopRecording();
+        window.speechSynthesis?.cancel();
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+            const ctx = new AudioContext({ sampleRate: 16000 });
+            const source = ctx.createMediaStreamSource(stream);
+            const node = ctx.createScriptProcessor(4096, 1, 1);
+            const chunks = [];
+            node.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+            source.connect(node);
+            node.connect(ctx.destination);
+            this._rec = { stream, ctx, node, chunks, index: this._reh.index, started: Date.now() };
+            this._rehSet({ recording: true });
+            this._recTick = setInterval(() => this.requestUpdate(), 500);
+        } catch (error) {
+            this._error = `Microphone: ${error.message}`;
+        }
+    }
+
+    async _rehStopRecording(discard = false) {
+        const rec = this._rec;
+        if (!rec) return;
+        this._rec = null;
+        clearInterval(this._recTick);
+        rec.node.disconnect();
+        rec.stream.getTracks().forEach(t => t.stop());
+        await rec.ctx.close();
+        this._rehSet({ recording: false });
+        if (discard) return;
+        const length = rec.chunks.reduce((n, c) => n + c.length, 0);
+        const pcm = new Int16Array(length);
+        let offset = 0;
+        for (const chunk of rec.chunks) {
+            for (let i = 0; i < chunk.length; i++) pcm[offset++] = Math.max(-1, Math.min(1, chunk[i])) * 0x7fff;
+        }
+        const bytes = new Uint8Array(pcm.buffer);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        this._rehSet({ busy: 'Transcribing your answer...' });
+        try {
+            const result = await cheatingDaddy.api.invoke('insights:rehearse-transcribe', { pcmBase64: btoa(binary) });
+            if (!result.success) throw new Error(result.error);
+            const before = this._reh.answers[rec.index]?.text || '';
+            this._rehAnswer(rec.index, { text: (before ? before + ' ' : '') + result.data, feedback: null });
+        } catch (error) {
+            this._error = String(error.message || error);
+        } finally {
+            this._rehSet({ busy: '' });
+        }
+    }
+
+    async _rehFeedback() {
+        const index = this._reh.index;
+        const q = this._reh.questions[index];
+        const answer = (this._reh.answers[index]?.text || '').trim();
+        if (!q || !answer) return;
+        this._rehSet({ busy: 'Checking your answer...' });
+        try {
+            const result = await cheatingDaddy.api.invoke('insights:rehearse-feedback', { question: q.q, focus: q.focus, answer });
+            if (!result.success) throw new Error(result.error);
+            this._rehAnswer(index, { feedback: result.data });
+        } catch (error) {
+            this._error = String(error.message || error);
+        } finally {
+            this._rehSet({ busy: '' });
+        }
+    }
+
+    renderRehearse() {
+        const { questions, index, answers, recording, busy } = this._reh;
+        if (!questions.length) {
+            return html`
+                <div class="reh-empty">
+                    <div class="reh-title">Practice the call before it happens</div>
+                    <div class="form-help">
+                        Uses the set loaded in Job Instructions and your About me. You hear 8 likely questions, answer out loud, and get feedback:
+                        what was missing, what sounded unsure, and anything your facts do not support.
+                    </div>
+                    <button class="btn primary" ?disabled=${!!busy} @click=${() => this._rehGenerate()}>${busy || '▶ Start rehearsal'}</button>
+                </div>
+            `;
+        }
+        const q = questions[index];
+        const a = answers[index] || {};
+        const f = a.feedback;
+        const score = Math.max(0, Math.min(5, Number(f?.score) || 0));
+        const seconds = recording && this._rec ? Math.round((Date.now() - this._rec.started) / 1000) : 0;
+        const done = Object.values(answers).filter(x => x.feedback).length;
+        return html`
+            <div class="reh">
+                <div class="reh-top">
+                    <span class="reh-count">Question ${index + 1} of ${questions.length}</span>
+                    <span class="reh-dots">
+                        ${questions.map(
+                            (_, i) =>
+                                html`<button
+                                    class="reh-dot ${i === index ? 'on' : ''} ${answers[i]?.feedback ? 'done' : ''}"
+                                    title="Question ${i + 1}"
+                                    @click=${() => this._rehGo(i - index)}
+                                ></button>`
+                        )}
+                    </span>
+                    <button class="btn" ?disabled=${!!busy} @click=${() => this._rehGenerate()}>New questions</button>
+                </div>
+                <div class="reh-question">${q.q}</div>
+                <div class="form-help">A good answer shows: ${q.focus}</div>
+                <div class="row">
+                    <button class="btn" @click=${() => this._rehSpeak()}>🔊 Read it again</button>
+                    <button class="btn ${recording ? 'danger' : 'primary'}" ?disabled=${!!busy && !recording} @click=${() => this._rehRecord()}>
+                        ${recording ? `■ Stop (${seconds}s)` : a.text ? '● Record more' : '● Answer out loud'}
+                    </button>
+                    <button class="btn" ?disabled=${!a.text || !!busy || recording} @click=${() => this._rehFeedback()}>Get feedback</button>
+                    <span class="form-help">${busy}</span>
+                </div>
+                <textarea
+                    class="control reh-answer"
+                    rows="4"
+                    placeholder="Your answer appears here after you stop recording. You can also type it."
+                    .value=${a.text || ''}
+                    @input=${e => this._rehAnswer(index, { text: e.target.value, feedback: null })}
+                ></textarea>
+                ${
+                    f
+                        ? html`
+                              <div class="reh-feedback">
+                                  <div class="reh-score">${'★'.repeat(score)}${'☆'.repeat(5 - score)}</div>
+                                  ${f.good ? html`<div class="fb good"><b>Worked:</b> ${f.good}</div>` : ''}
+                                  ${f.missing ? html`<div class="fb miss"><b>Missing:</b> ${f.missing}</div>` : ''}
+                                  ${f.unsure ? html`<div class="fb unsure"><b>Sounded unsure:</b> ${f.unsure}</div>` : ''}
+                                  ${
+                                      f.notTrue || f.unsupported?.length
+                                          ? html`<div class="fb warn">
+                                                <b>⚠ Not in your facts:</b>
+                                                ${f.notTrue || ''}${f.unsupported?.length ? ` (${f.unsupported.join(', ')})` : ''}
+                                            </div>`
+                                          : ''
+                                  }
+                                  ${
+                                      f.better
+                                          ? html`<div class="fb better">
+                                                <b>Say it like this:</b> ${f.better}
+                                                ${
+                                                    f.betterUnsupported?.length
+                                                        ? html`<div class="fb-check">
+                                                              ⚠ Check before you use it: ${f.betterUnsupported.join(', ')} not in your facts
+                                                          </div>`
+                                                        : ''
+                                                }
+                                            </div>`
+                                          : ''
+                                  }
+                              </div>
+                          `
+                        : ''
+                }
+                <div class="row reh-nav">
+                    <button class="btn" ?disabled=${index === 0} @click=${() => this._rehGo(-1)}>← Previous</button>
+                    <span class="form-help">${done} of ${questions.length} checked</span>
+                    <button class="btn primary" ?disabled=${index === questions.length - 1} @click=${() => this._rehGo(1)}>Next →</button>
+                </div>
+            </div>
+        `;
+    }
+
     render() {
         const tab = (id, label) =>
             html`<button class="tab ${this._tab === id ? 'active' : ''}" @click=${() => ((this._tab = id), (this._error = ''))}>${label}</button>`;
@@ -600,7 +950,7 @@ export class PrepView extends LitElement {
                 <div class="unified-wrap">
                     <div class="page-title">About me & Prep</div>
                     <div class="tabs">
-                        ${tab('me', 'About me')} ${tab('context', 'Context assistant')} ${tab('role', 'Role insight')}
+                        ${tab('me', 'About me')} ${tab('rehearse', 'Rehearse')} ${tab('context', 'Context assistant')} ${tab('role', 'Role insight')}
                         ${tab('company', 'Company research')}
                     </div>
                     ${this._error ? html`<div class="form-help danger">${this._error}</div>` : ''}
@@ -608,11 +958,13 @@ export class PrepView extends LitElement {
                         ${
                             this._tab === 'me'
                                 ? this.renderMe()
-                                : this._tab === 'context'
-                                  ? this.renderContext()
-                                  : this._tab === 'role'
-                                    ? this.renderRole()
-                                    : this.renderCompany()
+                                : this._tab === 'rehearse'
+                                  ? this.renderRehearse()
+                                  : this._tab === 'context'
+                                    ? this.renderContext()
+                                    : this._tab === 'role'
+                                      ? this.renderRole()
+                                      : this.renderCompany()
                         }
                     </section>
                 </div>
