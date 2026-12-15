@@ -50,7 +50,7 @@ export class CheatingDaddyApp extends LitElement {
             z-index: 9999;
             display: flex;
             align-items: center;
-            height: 38px;
+            height: 30px;
             background: transparent;
         }
 
@@ -73,7 +73,7 @@ export class CheatingDaddyApp extends LitElement {
         }
 
         .win-btn {
-            width: 46px;
+            width: 38px;
             height: 100%;
             border: none;
             background: transparent;
@@ -89,8 +89,8 @@ export class CheatingDaddyApp extends LitElement {
         }
 
         .win-btn svg {
-            width: 10px;
-            height: 10px;
+            width: 9px;
+            height: 9px;
         }
 
         .win-btn:hover {
@@ -376,6 +376,11 @@ export class CheatingDaddyApp extends LitElement {
             flex: 1;
             overflow-y: auto;
             overflow-x: hidden;
+        }
+
+        /* Keep page content below the window buttons so they never cover anything */
+        .content-inner:not(.live) {
+            margin-top: 30px;
         }
 
         .content-inner.live {
