@@ -15,6 +15,10 @@ This project is sponsored by Recall.ai.
 </p>
 
 <p align="center">
+  A free, open-source alternative to Cluely, Final Round AI, Interview Coder, Parakeet AI and LockedIn AI.
+</p>
+
+<p align="center">
   <a href="https://cheatingdaddy.com/download"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?style=for-the-badge&logo=apple&logoColor=white"></a>
   <a href="https://cheatingdaddy.com/download"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
 </p>
@@ -29,7 +33,7 @@ This project is sponsored by Recall.ai.
 <p align="center">
   <a href="https://cheatingdaddy.com">Website</a> ·
   <a href="https://cheatingdaddy.com/download">Download</a> ·
-  <a href="https://cheatingdaddy.com/tutorial">Tutorial</a> ·
+  <a href="https://cheatingdaddy.com/help/setup">Setup guide</a> ·
   <a href="https://cheatingdaddy.com/help">Help</a> ·
   <a href="https://cheatingdaddy.com/compare">Compare</a> ·
   <a href="https://cheatingdaddy.com/blog">Blog</a> ·
@@ -64,7 +68,7 @@ It works with Zoom, Google Meet, Microsoft Teams and any other app that plays au
 - **Personalized answers:** add your resume, the job description, company info or any other context.
 - **Profiles:** interview, sales call, business meeting, presentation and negotiation.
 - **Keyboard-first:** move, hide and control everything with shortcuts.
-- **Bring your own AI, or use ours:** use your own Gemini or Groq API key for free, or use Cheating Daddy Cloud with no setup.
+- **Run it your way:** fully [local with no API key](https://cheatingdaddy.com/help/local-mode), free with your own Gemini or Groq API key, or Cheating Daddy Cloud with no setup.
 
 ## How it compares
 
@@ -76,13 +80,13 @@ It works with Zoom, Google Meet, Microsoft Teams and any other app that plays au
 | Desktop app for Windows and macOS | ✅ | ✅ | ✅ | ✅ |
 | Hidden from screen sharing | ✅ | ✅ | ✅ | ✅ |
 
-Looking for a **[Cluely alternative](https://cheatingdaddy.com/alternatives/cluely)**, a **[Final Round AI alternative](https://cheatingdaddy.com/alternatives/final-round-ai)** or an **[Interview Coder alternative](https://cheatingdaddy.com/alternatives/interview-coder)** that's free and open source? That's what Cheating Daddy is. See the [full comparison](https://cheatingdaddy.com/compare) and [what each tool costs](https://cheatingdaddy.com/pricing-compared).
+Looking for a free, open-source **[Cluely alternative](https://cheatingdaddy.com/alternatives/cluely)**, **[Final Round AI alternative](https://cheatingdaddy.com/alternatives/final-round-ai)**, **[Interview Coder alternative](https://cheatingdaddy.com/alternatives/interview-coder)**, **[Parakeet AI alternative](https://cheatingdaddy.com/alternatives/parakeet-ai)** or **[LockedIn AI alternative](https://cheatingdaddy.com/alternatives/lockedin-ai)**? That's what Cheating Daddy is. See the [full comparison](https://cheatingdaddy.com/compare) and [what each tool costs](https://cheatingdaddy.com/pricing-compared).
 
 ## Pricing
 
 | Plan | Price | What you get |
 |---|---|---|
-| **Free** | $0, forever | The full open-source app. Bring your own Gemini or Groq API key and pay your provider directly. |
+| **Free** | $0, forever | The full open-source app. Run it locally with no API key, or bring your own Gemini or Groq API key and pay your provider directly. |
 | **Hour packs** | Pay per hour | No API key needed, top AI models, an in-depth interview report; hours never expire, no subscription |
 | **Lifetime** | Pay once | Same as hour packs, with 60 hours every month (fair use) |
 
@@ -91,7 +95,7 @@ See current prices at [cheatingdaddy.com](https://cheatingdaddy.com/#pricing).
 ## Getting started
 
 1. [Download the app](https://cheatingdaddy.com/download) for macOS or Windows.
-2. Either sign in to Cheating Daddy Cloud, or paste a free API key from [Google AI Studio](https://aistudio.google.com/apikey) ([setup guide](https://cheatingdaddy.com/help/api-key)).
+2. Sign in to Cheating Daddy Cloud, paste a free API key from [Google AI Studio](https://aistudio.google.com/apikey) ([guide](https://cheatingdaddy.com/help/api-key)), or turn on [local mode](https://cheatingdaddy.com/help/local-mode). Full walkthrough: [setup guide](https://cheatingdaddy.com/help/setup).
 3. Pick a profile and add any context, like your resume or the job description.
 4. Start a session before your call. Answers appear in the overlay as questions are asked.
 
