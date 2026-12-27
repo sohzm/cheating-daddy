@@ -408,7 +408,7 @@ async function startLlamaServer(executablePath, modelPath, projectorPath) {
         projectorPath,
     ];
 
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' || process.platform === 'win32') {
         argumentsList.push('-ngl', '99');
     }
 
