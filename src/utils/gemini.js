@@ -879,9 +879,13 @@ async function startMacOSAudioCapture(geminiSessionRef) {
 
     let systemAudioPath;
     if (app.isPackaged) {
-        systemAudioPath = path.join(process.resourcesPath, 'SystemAudioDump');
+        systemAudioPath =
+            process.arch === 'x64' ? path.join(process.resourcesPath, 'SystemAudioDump-x86_64') : path.join(process.resourcesPath, 'SystemAudioDump');
     } else {
-        systemAudioPath = path.join(__dirname, '../assets', 'SystemAudioDump');
+        systemAudioPath =
+            process.arch === 'x64'
+                ? path.join(__dirname, '../assets', 'SystemAudioDump-x86_64')
+                : path.join(__dirname, '../assets', 'SystemAudioDump');
     }
 
     console.log('SystemAudioDump path:', systemAudioPath);
