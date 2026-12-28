@@ -6,6 +6,8 @@ let screenshotInterval = null;
 let audioContext = null;
 let audioProcessor = null;
 let micAudioProcessor = null;
+let microphoneStream = null;
+let microphoneContext = null;
 let audioBuffer = [];
 const SAMPLE_RATE = 24000;
 const AUDIO_CHUNK_DURATION = 0.1; // seconds
@@ -369,8 +371,10 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
 }
 
 function setupLinuxMicProcessing(micStream) {
-    // Setup microphone audio processing for Linux
+    cleanupMicrophone();
+    microphoneStream = micStream;
     const micAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
+    microphoneContext = micAudioContext;
     const micSource = micAudioContext.createMediaStreamSource(micStream);
     const micProcessor = micAudioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
 
@@ -399,6 +403,22 @@ function setupLinuxMicProcessing(micStream) {
 
     // Store processor reference for cleanup
     micAudioProcessor = micProcessor;
+}
+
+function cleanupMicrophone() {
+    if (micAudioProcessor) {
+        micAudioProcessor.onaudioprocess = null;
+        micAudioProcessor.disconnect();
+        micAudioProcessor = null;
+    }
+    if (microphoneStream) {
+        microphoneStream.getTracks().forEach(track => track.stop());
+        microphoneStream = null;
+    }
+    if (microphoneContext) {
+        microphoneContext.close().catch(() => {});
+        microphoneContext = null;
+    }
 }
 
 function setupLinuxSystemAudioProcessing() {
@@ -675,11 +695,7 @@ function stopCapture() {
         audioProcessor = null;
     }
 
-    // Clean up microphone audio processor (Linux only)
-    if (micAudioProcessor) {
-        micAudioProcessor.disconnect();
-        micAudioProcessor = null;
-    }
+    cleanupMicrophone();
 
     if (audioContext) {
         audioContext.close();
