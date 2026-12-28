@@ -391,6 +391,9 @@ function getModelForToday() {
 // ============ HISTORY ============
 
 function getSessionPath(sessionId) {
+    if (typeof sessionId !== 'string' || !/^\d{1,16}$/.test(sessionId)) {
+        throw new Error('Invalid session ID');
+    }
     return path.join(getHistoryDir(), `${sessionId}.json`);
 }
 
@@ -411,7 +414,19 @@ function saveSession(sessionId, data) {
         conversationHistory: data.conversationHistory || existingSession?.conversationHistory || [],
         screenAnalysisHistory: data.screenAnalysisHistory || existingSession?.screenAnalysisHistory || [],
     };
-    return writeJsonFile(sessionPath, sessionData);
+    const tempPath = `${sessionPath}.${process.pid}.tmp`;
+    try {
+        fs.mkdirSync(path.dirname(sessionPath), { recursive: true });
+        fs.writeFileSync(tempPath, JSON.stringify(sessionData, null, 2), { mode: 0o600 });
+        fs.renameSync(tempPath, sessionPath);
+        return true;
+    } catch (error) {
+        console.error('Error saving session:', error.message);
+        try {
+            if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+        } catch (_) {}
+        return false;
+    }
 }
 
 function getSession(sessionId) {
