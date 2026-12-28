@@ -17,6 +17,9 @@ export class AssistantView extends LitElement {
 
         .response-container {
             flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
             overflow-y: auto;
             font-size: var(--response-font-size, 15px);
             line-height: var(--line-height);
@@ -26,6 +29,190 @@ export class AssistantView extends LitElement {
             user-select: text;
             cursor: text;
             color: var(--text-primary);
+        }
+
+        .response-body[hidden] {
+            display: none;
+        }
+
+        .response-body.is-previous {
+            opacity: 0.68;
+        }
+
+        .response-body.is-streaming::after {
+            content: '';
+            display: inline-block;
+            width: 2px;
+            height: 15px;
+            background: var(--accent);
+            border-radius: 1px;
+            vertical-align: -2px;
+            margin-left: 3px;
+            animation: cd-blink 1.05s steps(1, end) infinite;
+        }
+
+        .answer-waiting {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+
+        .answer-progress {
+            position: relative;
+            width: 100%;
+            height: 2px;
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--border-strong, var(--border)) 55%, transparent);
+            overflow: hidden;
+        }
+
+        .answer-progress::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            width: 36%;
+            border-radius: 999px;
+            background: linear-gradient(90deg, transparent 0%, var(--accent) 40%, var(--accent) 60%, transparent 100%);
+            animation: cd-sweep 1.85s cubic-bezier(0.42, 0, 0.24, 1) infinite;
+            will-change: transform;
+        }
+
+        .answer-waiting-line {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 12px;
+            line-height: 1.4;
+            font-weight: var(--font-weight-medium);
+            color: var(--text-secondary);
+        }
+
+        .answer-streaming-head {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: var(--font-weight-medium);
+            color: var(--accent);
+            flex-shrink: 0;
+        }
+
+        .answer-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background: var(--accent);
+            flex-shrink: 0;
+        }
+
+        .answer-dot.is-pulse {
+            animation: cd-pulse 1.8s ease-in-out infinite;
+        }
+
+        .answer-dot.is-danger {
+            background: var(--danger);
+        }
+
+        .answer-failure {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 9px 11px;
+            border-radius: 7px;
+            background: color-mix(in srgb, var(--danger) 10%, transparent);
+            border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+            flex-shrink: 0;
+        }
+
+        .answer-failure-title {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: var(--font-weight-semibold);
+            line-height: 1.35;
+            color: var(--danger);
+        }
+
+        .answer-failure-desc {
+            font-size: 12px;
+            line-height: 1.5;
+            color: var(--text-secondary);
+        }
+
+        .answer-prev-meta {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding-top: 11px;
+            border-top: 1px solid var(--border);
+            font-size: 11px;
+            line-height: 1.35;
+            color: var(--text-muted);
+            flex-shrink: 0;
+        }
+
+        .answer-prev-badge {
+            display: inline-flex;
+            align-items: center;
+            font-size: 11px;
+            font-weight: var(--font-weight-medium);
+            line-height: 1.2;
+            padding: 2px 6px;
+            border-radius: var(--radius-sm);
+            color: var(--text-secondary);
+            background: var(--bg-elevated, var(--bg-surface));
+            border: 1px solid var(--border);
+        }
+
+        @keyframes cd-sweep {
+            0% {
+                transform: translateX(-110%);
+            }
+            100% {
+                transform: translateX(300%);
+            }
+        }
+
+        @keyframes cd-pulse {
+            0%,
+            100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.42;
+            }
+        }
+
+        @keyframes cd-blink {
+            0%,
+            49% {
+                opacity: 1;
+            }
+            50%,
+            100% {
+                opacity: 0;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .answer-progress::after {
+                animation: none;
+                left: 50%;
+                width: 44%;
+                transform: translateX(-50%);
+                opacity: 0.78;
+                background: linear-gradient(90deg, transparent 0%, var(--accent) 22%, var(--accent) 78%, transparent 100%);
+            }
+
+            .answer-dot.is-pulse,
+            .response-body.is-streaming::after {
+                animation: none;
+                opacity: 0.92;
+            }
         }
 
         .response-container * {
@@ -303,6 +490,7 @@ export class AssistantView extends LitElement {
     static properties = {
         responses: { type: Array },
         currentResponseIndex: { type: Number },
+        answerState: { type: Object },
         selectedProfile: { type: String },
         onSendText: { type: Function },
         shouldAnimateResponse: { type: Boolean },
@@ -313,6 +501,7 @@ export class AssistantView extends LitElement {
         super();
         this.responses = [];
         this.currentResponseIndex = -1;
+        this.answerState = { phase: 'idle', id: 0, message: '', partial: false };
         this.selectedProfile = 'interview';
         this.onSendText = () => {};
         this.isAnalyzing = false;
@@ -637,6 +826,15 @@ export class AssistantView extends LitElement {
             this.updateResponseContent();
         }
 
+        if (changedProperties.has('answerState')) {
+            const previousPhase = changedProperties.get('answerState')?.phase;
+            const nextPhase = this.answerState?.phase;
+            if ((nextPhase === 'waiting' || nextPhase === 'failed') && previousPhase !== nextPhase) {
+                const container = this.shadowRoot.querySelector('.response-container');
+                if (container) container.scrollTop = 0;
+            }
+        }
+
         if (changedProperties.has('isAnalyzing')) {
             if (this.isAnalyzing) {
                 this._startWaveformAnimation();
@@ -666,9 +864,77 @@ export class AssistantView extends LitElement {
 
     render() {
         const hasMultipleResponses = this.responses.length > 1;
+        const answerState = this.answerState || { phase: 'idle' };
+        const phase = answerState.phase || 'idle';
+        const isWaiting = phase === 'waiting';
+        const isStreaming = phase === 'streaming';
+        const isFailed = phase === 'failed';
+        const isViewingLatest = this.responses.length > 0 && this.currentResponseIndex === this.responses.length - 1;
+        const showStreamingCursor = isStreaming && isViewingLatest;
+        const showPartialBadge = isFailed && answerState.partial && isViewingLatest;
+        const hasPrevious = this.responses.length > 0 && (isWaiting || isFailed || (isStreaming && !isViewingLatest));
+        const hideBody = this.responses.length === 0 && (isWaiting || isFailed);
+        const prevBadge = showPartialBadge ? 'Partial answer kept' : isViewingLatest ? 'Previous answer' : 'History answer';
+        const prevHint = showPartialBadge
+            ? 'Kept for reference'
+            : !isViewingLatest
+              ? isStreaming
+                  ? 'New answer is streaming while viewing an earlier response'
+                  : isWaiting
+                    ? 'New answer is generating while viewing an earlier response'
+                    : 'Viewing an earlier response'
+              : isWaiting
+                ? 'Kept readable until the new answer starts'
+                : 'Kept for reference';
 
         return html`
-            <div class="response-container" id="responseContainer"></div>
+            <div class="response-container">
+                ${isWaiting
+                    ? html`
+                          <div class="answer-waiting" role="status" aria-live="polite">
+                              <div class="answer-progress" aria-hidden="true"></div>
+                              <div class="answer-waiting-line">
+                                  <span class="answer-dot is-pulse" aria-hidden="true"></span>
+                                  <span>Generating answer...</span>
+                              </div>
+                          </div>
+                      `
+                    : ''}
+                ${isStreaming
+                    ? html`
+                          <div class="answer-streaming-head" role="status" aria-live="polite">
+                              <span class="answer-dot" aria-hidden="true"></span>
+                              <span>AI answer · Streaming</span>
+                          </div>
+                      `
+                    : ''}
+                ${isFailed
+                    ? html`
+                          <div class="answer-failure" role="alert">
+                              <div class="answer-failure-title">
+                                  <span class="answer-dot is-danger" aria-hidden="true"></span>
+                                  <span>Failed to generate answer</span>
+                              </div>
+                              <div class="answer-failure-desc">
+                                  ${answerState.message || 'The response stream ended before completing.'} No automatic retry was triggered.
+                              </div>
+                          </div>
+                      `
+                    : ''}
+                ${hasPrevious
+                    ? html`
+                          <div class="answer-prev-meta">
+                              <span class="answer-prev-badge">${prevBadge}</span>
+                              <span>${prevHint}</span>
+                          </div>
+                      `
+                    : ''}
+                <div
+                    class="response-body ${hasPrevious ? 'is-previous' : ''} ${showStreamingCursor ? 'is-streaming' : ''}"
+                    id="responseContainer"
+                    ?hidden=${hideBody}
+                ></div>
+            </div>
 
             ${hasMultipleResponses ? html`
                 <div class="response-nav">

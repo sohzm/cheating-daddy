@@ -383,6 +383,7 @@ export class CheatingDaddyApp extends LitElement {
         _viewInstances: { type: Object, state: true },
         _isClickThrough: { state: true },
         _awaitingNewResponse: { state: true },
+        _answerState: { state: true },
         shouldAnimateResponse: { type: Boolean },
         _storageLoaded: { state: true },
         _updateAvailable: { state: true },
@@ -407,6 +408,7 @@ export class CheatingDaddyApp extends LitElement {
         this._viewInstances = new Map();
         this._isClickThrough = false;
         this._awaitingNewResponse = false;
+        this._answerState = { phase: 'idle', id: 0, message: '', partial: false };
         this._currentResponseIsComplete = true;
         this.shouldAnimateResponse = false;
         this._storageLoaded = false;
@@ -471,6 +473,17 @@ export class CheatingDaddyApp extends LitElement {
             ipcRenderer.on('new-response', (_, response) => this.addNewResponse(response));
             ipcRenderer.on('update-response', (_, response) => this.updateCurrentResponse(response));
             ipcRenderer.on('update-status', (_, status) => this.setStatus(status));
+            ipcRenderer.on('answer-state', (_, payload) => {
+                if (!payload?.phase) return;
+                const nextId = Number(payload.id) || 0;
+                if (nextId > 0 && nextId < (this._answerState?.id || 0)) return;
+                this._answerState = {
+                    phase: payload.phase,
+                    id: nextId || this._answerState?.id || 0,
+                    message: typeof payload.message === 'string' ? payload.message : '',
+                    partial: payload.partial === true,
+                };
+            });
             ipcRenderer.on('click-through-toggled', (_, isEnabled) => {
                 this._isClickThrough = isEnabled;
             });
@@ -492,6 +505,7 @@ export class CheatingDaddyApp extends LitElement {
             ipcRenderer.removeAllListeners('new-response');
             ipcRenderer.removeAllListeners('update-response');
             ipcRenderer.removeAllListeners('update-status');
+            ipcRenderer.removeAllListeners('answer-state');
             ipcRenderer.removeAllListeners('click-through-toggled');
             ipcRenderer.removeAllListeners('reconnect-failed');
             ipcRenderer.removeAllListeners('whisper-downloading');
@@ -542,6 +556,9 @@ export class CheatingDaddyApp extends LitElement {
             this.currentResponseIndex = this.responses.length - 1;
         }
         this._awaitingNewResponse = false;
+        if (this._answerState?.phase === 'waiting') {
+            this._answerState = { ...this._answerState, phase: 'streaming' };
+        }
         this.requestUpdate();
     }
 
@@ -569,6 +586,7 @@ export class CheatingDaddyApp extends LitElement {
                 await ipcRenderer.invoke('close-session');
             }
             this.sessionActive = false;
+            this._answerState = { phase: 'idle', id: this._answerState?.id || 0, message: '', partial: false };
             this._stopTimer();
             this.currentView = 'main';
         } else {
@@ -642,6 +660,7 @@ export class CheatingDaddyApp extends LitElement {
         cheatingDaddy.startCapture(this.selectedScreenshotInterval, this.selectedImageQuality);
         this.responses = [];
         this.currentResponseIndex = -1;
+        this._answerState = { phase: 'idle', id: 0, message: '', partial: false };
         this.startTime = Date.now();
         this.sessionActive = true;
         this.currentView = 'assistant';
@@ -796,6 +815,7 @@ export class CheatingDaddyApp extends LitElement {
                     <assistant-view
                         .responses=${this.responses}
                         .currentResponseIndex=${this.currentResponseIndex}
+                        .answerState=${this._answerState}
                         .selectedProfile=${this.selectedProfile}
                         .onSendText=${msg => this.handleSendText(msg)}
                         .shouldAnimateResponse=${this.shouldAnimateResponse}

@@ -23,6 +23,8 @@ let currentSystemPrompt = null;
 let isLocalActive = false;
 let initializationController = null;
 let llamaCacheSnapshot = new Set();
+let answerSeq = 0;
+let sessionGeneration = 0;
 
 let isSpeaking = false;
 let speechBuffers = [];
@@ -183,10 +185,36 @@ async function handleSpeechEnd(audioData) {
     }
 }
 
+function emitAnswerState(phase, id, extra = {}) {
+    sendToRenderer('answer-state', { phase, id, ...extra });
+}
+
 async function readStreamingResponse(response, onText) {
     const decoder = new TextDecoder();
     let pendingText = '';
     let fullText = '';
+    let sawDone = false;
+    let finishReason = null;
+
+    const processLine = rawLine => {
+        const line = rawLine.trimEnd();
+        if (!line.startsWith('data: ')) return;
+
+        const data = line.slice(6).trim();
+        if (!data) return;
+        if (data === '[DONE]') {
+            sawDone = true;
+            return;
+        }
+
+        const event = JSON.parse(data);
+        finishReason = event.choices?.[0]?.finish_reason || finishReason;
+        const token = event.choices?.[0]?.delta?.content || '';
+        if (!token) return;
+
+        fullText += token;
+        onText(fullText);
+    };
 
     for await (const chunk of response.body) {
         pendingText += decoder.decode(chunk, { stream: true });
@@ -194,18 +222,18 @@ async function readStreamingResponse(response, onText) {
         pendingText = lines.pop() || '';
 
         for (const line of lines) {
-            if (!line.startsWith('data: ')) continue;
-
-            const data = line.slice(6).trim();
-            if (!data || data === '[DONE]') continue;
-
-            const event = JSON.parse(data);
-            const token = event.choices?.[0]?.delta?.content || '';
-            if (!token) continue;
-
-            fullText += token;
-            onText(fullText);
+            processLine(line);
         }
+    }
+
+    pendingText += decoder.decode();
+    if (pendingText) {
+        processLine(pendingText);
+    }
+
+    // Flag truncated streams so callers report a partial failure instead of silent completion.
+    if (fullText && !sawDone && !finishReason) {
+        throw new Error('Response stream ended unexpectedly');
     }
 
     return fullText;
@@ -238,6 +266,40 @@ async function requestLlama(messages, onText) {
     return readStreamingResponse(response, onText);
 }
 
+async function streamLlamaResponse(messages, statusPrefix = 'Local AI error: ') {
+    const reqSession = sessionGeneration;
+    const answerId = ++answerSeq;
+    let isFirst = true;
+    let hasStarted = false;
+
+    emitAnswerState('waiting', answerId);
+
+    try {
+        const fullText = await requestLlama(messages, text => {
+            if (!isLocalActive || sessionGeneration !== reqSession) return;
+            if (!hasStarted) {
+                hasStarted = true;
+                emitAnswerState('streaming', answerId);
+            }
+            sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
+            isFirst = false;
+        });
+
+        if (!isLocalActive || sessionGeneration !== reqSession) {
+            return { text: '', cancelled: true };
+        }
+
+        emitAnswerState('done', answerId);
+        return { text: fullText, cancelled: false };
+    } catch (error) {
+        if (isLocalActive && sessionGeneration === reqSession) {
+            emitAnswerState('failed', answerId, { partial: hasStarted, message: error.message });
+            sendToRenderer('update-status', statusPrefix + error.message);
+        }
+        throw error;
+    }
+}
+
 async function sendToLlama(transcription) {
     localConversationHistory.push({
         role: 'user',
@@ -250,12 +312,8 @@ async function sendToLlama(transcription) {
 
     try {
         const messages = [{ role: 'system', content: currentSystemPrompt || 'You are a helpful assistant.' }, ...localConversationHistory];
-
-        let isFirst = true;
-        const fullText = await requestLlama(messages, text => {
-            sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
-            isFirst = false;
-        });
+        const { text: fullText, cancelled } = await streamLlamaResponse(messages, 'Local AI error: ');
+        if (cancelled) return;
 
         if (fullText.trim()) {
             localConversationHistory.push({
@@ -269,7 +327,6 @@ async function sendToLlama(transcription) {
         sendToRenderer('update-status', 'Listening...');
     } catch (error) {
         console.error('[LocalAI] Llama error:', error);
-        sendToRenderer('update-status', 'Local AI error: ' + error.message);
         throw error;
     }
 }
@@ -488,6 +545,8 @@ function processLocalAudio(monoChunk24k) {
 
 function closeLocalSession() {
     isLocalActive = false;
+    sessionGeneration++;
+    emitAnswerState('idle', ++answerSeq);
     initializationController?.abort();
     initializationController = null;
     stopNativeServer(llamaProcess);
@@ -568,12 +627,10 @@ async function sendLocalImage(base64Data, prompt) {
             ...localConversationHistory.slice(0, -1),
             userMessage,
         ];
-
-        let isFirst = true;
-        const fullText = await requestLlama(messages, text => {
-            sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
-            isFirst = false;
-        });
+        const { text: fullText, cancelled } = await streamLlamaResponse(messages, 'Local AI image error: ');
+        if (cancelled) {
+            return { success: false, error: 'Session closed' };
+        }
 
         if (fullText.trim()) {
             localConversationHistory.push({ role: 'assistant', content: fullText.trim() });
@@ -584,7 +641,6 @@ async function sendLocalImage(base64Data, prompt) {
         return { success: true, text: fullText, model: llamaModel };
     } catch (error) {
         console.error('[LocalAI] Image error:', error);
-        sendToRenderer('update-status', 'Local AI image error: ' + error.message);
         return { success: false, error: error.message };
     }
 }
