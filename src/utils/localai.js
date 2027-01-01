@@ -24,11 +24,6 @@ let isLocalActive = false;
 let initializationController = null;
 let llamaCacheSnapshot = new Set();
 
-let isSpeaking = false;
-let speechBuffers = [];
-let silenceFrameCount = 0;
-let speechFrameCount = 0;
-
 const VAD_MODES = {
     NORMAL: { energyThreshold: 0.01, speechFramesRequired: 3, silenceFramesRequired: 30 },
     LOW_BITRATE: { energyThreshold: 0.008, speechFramesRequired: 4, silenceFramesRequired: 35 },
@@ -37,10 +32,33 @@ const VAD_MODES = {
 };
 
 let vadConfig = VAD_MODES.VERY_AGGRESSIVE;
-let resampleRemainder = Buffer.alloc(0);
 
-function resample24kTo16k(inputBuffer) {
-    const combined = Buffer.concat([resampleRemainder, inputBuffer]);
+function createAudioStreamState(speakerLabel) {
+    return {
+        speakerLabel,
+        isSpeaking: false,
+        speechBuffers: [],
+        silenceFrameCount: 0,
+        speechFrameCount: 0,
+        resampleRemainder: Buffer.alloc(0),
+    };
+}
+
+function resetAudioStreamState(streamState) {
+    streamState.isSpeaking = false;
+    streamState.speechBuffers = [];
+    streamState.silenceFrameCount = 0;
+    streamState.speechFrameCount = 0;
+    streamState.resampleRemainder = Buffer.alloc(0);
+}
+
+const audioStreams = {
+    system: createAudioStreamState('Interviewer'),
+    mic: createAudioStreamState('Candidate'),
+};
+
+function resample24kTo16k(inputBuffer, streamState = audioStreams.system) {
+    const combined = Buffer.concat([streamState.resampleRemainder, inputBuffer]);
     const inputSamples = Math.floor(combined.length / 2);
     const outputSamples = Math.floor((inputSamples * 2) / 3);
     const outputBuffer = Buffer.alloc(outputSamples * 2);
@@ -57,7 +75,7 @@ function resample24kTo16k(inputBuffer) {
 
     const consumedInputSamples = Math.ceil((outputSamples * 3) / 2);
     const remainderStart = consumedInputSamples * 2;
-    resampleRemainder = remainderStart < combined.length ? combined.slice(remainderStart) : Buffer.alloc(0);
+    streamState.resampleRemainder = remainderStart < combined.length ? combined.slice(remainderStart) : Buffer.alloc(0);
 
     return outputBuffer;
 }
@@ -75,37 +93,37 @@ function calculateRms(pcm16Buffer) {
     return Math.sqrt(sumSquares / samples);
 }
 
-function processVad(pcm16kBuffer) {
+function processVad(pcm16kBuffer, streamState = audioStreams.system) {
     const rms = calculateRms(pcm16kBuffer);
     const isVoice = rms > vadConfig.energyThreshold;
 
     if (isVoice) {
-        speechFrameCount += 1;
-        silenceFrameCount = 0;
+        streamState.speechFrameCount += 1;
+        streamState.silenceFrameCount = 0;
 
-        if (!isSpeaking && speechFrameCount >= vadConfig.speechFramesRequired) {
-            isSpeaking = true;
-            speechBuffers = [];
-            console.log('[LocalAI] Speech started (RMS:', rms.toFixed(4), ')');
+        if (!streamState.isSpeaking && streamState.speechFrameCount >= vadConfig.speechFramesRequired) {
+            streamState.isSpeaking = true;
+            streamState.speechBuffers = [];
+            console.log(`[LocalAI] Speech started [${streamState.speakerLabel}] (RMS:`, rms.toFixed(4), ')');
             sendToRenderer('update-status', 'Listening... (speech detected)');
         }
     } else {
-        silenceFrameCount += 1;
-        speechFrameCount = 0;
+        streamState.silenceFrameCount += 1;
+        streamState.speechFrameCount = 0;
 
-        if (isSpeaking && silenceFrameCount >= vadConfig.silenceFramesRequired) {
-            isSpeaking = false;
-            const audioData = Buffer.concat(speechBuffers);
-            speechBuffers = [];
-            console.log('[LocalAI] Speech ended, accumulated', audioData.length, 'bytes');
+        if (streamState.isSpeaking && streamState.silenceFrameCount >= vadConfig.silenceFramesRequired) {
+            streamState.isSpeaking = false;
+            const audioData = Buffer.concat(streamState.speechBuffers);
+            streamState.speechBuffers = [];
+            console.log(`[LocalAI] Speech ended [${streamState.speakerLabel}], accumulated`, audioData.length, 'bytes');
             sendToRenderer('update-status', 'Transcribing...');
-            handleSpeechEnd(audioData);
+            handleSpeechEnd(audioData, streamState.speakerLabel);
             return;
         }
     }
 
-    if (isSpeaking) {
-        speechBuffers.push(Buffer.from(pcm16kBuffer));
+    if (streamState.isSpeaking) {
+        streamState.speechBuffers.push(Buffer.from(pcm16kBuffer));
     }
 }
 
@@ -157,7 +175,7 @@ async function transcribeAudio(pcm16kBuffer) {
     return text;
 }
 
-async function handleSpeechEnd(audioData) {
+async function handleSpeechEnd(audioData, speakerLabel) {
     if (!isLocalActive) return;
 
     if (audioData.length < 16000) {
@@ -175,8 +193,9 @@ async function handleSpeechEnd(audioData) {
             return;
         }
 
+        const labeledTranscription = speakerLabel ? `[${speakerLabel}]: ${transcription}` : transcription;
         sendToRenderer('update-status', 'Generating response...');
-        await sendToLlama(transcription);
+        await sendToLlama(labeledTranscription);
     } catch (error) {
         console.error('[LocalAI] Transcription error:', error);
         sendToRenderer('update-status', 'Transcription error: ' + error.message);
@@ -444,11 +463,7 @@ async function initializeLocalSession(model, whisperModel, profile, customPrompt
         sendDownloadProgress('Loading language model');
         await startLlamaServer(nativeFiles.llamaBinaryPath, nativeFiles.llamaModelPath, nativeFiles.projectorPath);
 
-        isSpeaking = false;
-        speechBuffers = [];
-        silenceFrameCount = 0;
-        speechFrameCount = 0;
-        resampleRemainder = Buffer.alloc(0);
+        Object.values(audioStreams).forEach(resetAudioStreamState);
         localConversationHistory = [];
 
         initializeNewSession(profile, customPrompt);
@@ -477,12 +492,13 @@ async function initializeLocalSession(model, whisperModel, profile, customPrompt
     }
 }
 
-function processLocalAudio(monoChunk24k) {
+function processLocalAudio(monoChunk24k, source = 'system') {
     if (!isLocalActive) return;
 
-    const pcm16k = resample24kTo16k(monoChunk24k);
+    const streamState = audioStreams[source] || audioStreams.system;
+    const pcm16k = resample24kTo16k(monoChunk24k, streamState);
     if (pcm16k.length > 0) {
-        processVad(pcm16k);
+        processVad(pcm16k, streamState);
     }
 }
 
@@ -497,11 +513,7 @@ function closeLocalSession() {
     llamaBaseUrl = null;
     whisperBaseUrl = null;
     llamaModel = null;
-    isSpeaking = false;
-    speechBuffers = [];
-    silenceFrameCount = 0;
-    speechFrameCount = 0;
-    resampleRemainder = Buffer.alloc(0);
+    Object.values(audioStreams).forEach(resetAudioStreamState);
     localConversationHistory = [];
     currentSystemPrompt = null;
 }
