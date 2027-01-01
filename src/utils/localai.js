@@ -6,6 +6,7 @@ const {
     ensureNativeBinary,
     ensureLlamaModel,
     ensureWhisperModel,
+    ensureWhisperVadModel,
     getAvailablePort,
     getModelsDirectory,
     startNativeServer,
@@ -345,12 +346,16 @@ async function prepareNativeFiles(llamaModelReference, whisperModel, signal) {
         sendToRenderer('whisper-downloading', false);
     }
 
+    sendDownloadProgress('Checking Whisper VAD model');
+    const whisperVadModelPath = await ensureWhisperVadModel(binaryProgress('Whisper VAD model'), signal);
+
     sendDownloadProgress('Checking language model');
     const llamaFiles = await ensureLlamaModel(llamaModelReference, binaryProgress('Language model'), binaryProgress('Vision model'), signal);
     return {
         llamaBinaryPath,
         whisperBinaryPath,
         whisperModelPath,
+        whisperVadModelPath,
         llamaModelPath: llamaFiles.modelPath,
         projectorPath: llamaFiles.projectorPath,
     };
@@ -361,6 +366,7 @@ function validatePreparedNativeFiles(nativeFiles) {
         ['Llama runner', nativeFiles.llamaBinaryPath],
         ['Whisper runner', nativeFiles.whisperBinaryPath],
         ['Whisper model', nativeFiles.whisperModelPath],
+        ['Whisper VAD model', nativeFiles.whisperVadModelPath],
         ['Language model', nativeFiles.llamaModelPath],
         ['Vision model', nativeFiles.projectorPath],
     ];
@@ -372,12 +378,17 @@ function validatePreparedNativeFiles(nativeFiles) {
     }
 }
 
-async function startWhisperServer(executablePath, modelPath) {
+async function startWhisperServer(executablePath, modelPath, vadModelPath) {
     const port = await getAvailablePort();
     whisperBaseUrl = `http://127.0.0.1:${port}`;
+    const argumentsList = ['-m', modelPath, '--host', '127.0.0.1', '--port', String(port)];
+    if (vadModelPath) {
+        argumentsList.push('--vad', '-vm', vadModelPath);
+    }
+
     whisperProcess = startNativeServer({
         executablePath,
-        arguments: ['-m', modelPath, '--host', '127.0.0.1', '--port', String(port)],
+        arguments: argumentsList,
         name: 'Whisper',
     });
 
@@ -438,7 +449,7 @@ async function initializeLocalSession(model, whisperModel, profile, customPrompt
 
         sendToRenderer('update-status', 'Starting Whisper...');
         sendDownloadProgress('Starting Whisper');
-        await startWhisperServer(nativeFiles.whisperBinaryPath, nativeFiles.whisperModelPath);
+        await startWhisperServer(nativeFiles.whisperBinaryPath, nativeFiles.whisperModelPath, nativeFiles.whisperVadModelPath);
 
         sendToRenderer('update-status', 'Loading local language model...');
         sendDownloadProgress('Loading language model');

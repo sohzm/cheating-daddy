@@ -64,6 +64,12 @@ const WHISPER_MODELS = {
     },
 };
 
+const WHISPER_VAD_MODEL = {
+    filename: 'ggml-silero-v5.1.2.bin',
+    url: 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin',
+    sha256: '29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf',
+};
+
 function getPlatformReleases() {
     const platformReleases = BINARY_RELEASES[process.platform]?.[process.arch];
     if (!platformReleases) {
@@ -193,6 +199,18 @@ async function ensureWhisperModel(modelName, onProgress, signal) {
         url: model.url,
         destinationPath,
         sha256: model.sha256,
+        executable: false,
+        onProgress,
+        signal,
+    });
+}
+
+async function ensureWhisperVadModel(onProgress, signal) {
+    const destinationPath = path.join(getModelsDirectory(), 'whisper', WHISPER_VAD_MODEL.filename);
+    return installVerifiedFile({
+        url: WHISPER_VAD_MODEL.url,
+        destinationPath,
+        sha256: WHISPER_VAD_MODEL.sha256,
         executable: false,
         onProgress,
         signal,
@@ -375,6 +393,7 @@ module.exports = {
     ensureNativeBinary,
     ensureLlamaModel,
     ensureWhisperModel,
+    ensureWhisperVadModel,
     getAvailablePort,
     getModelsDirectory,
     startNativeServer,
