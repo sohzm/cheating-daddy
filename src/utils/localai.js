@@ -23,6 +23,20 @@ let currentSystemPrompt = null;
 let isLocalActive = false;
 let initializationController = null;
 let llamaCacheSnapshot = new Set();
+let sessionGeneration = 0;
+let replyQueue = Promise.resolve();
+
+function enqueueTurn(task) {
+    const expectedGeneration = sessionGeneration;
+    const run = replyQueue.then(() => {
+        if (!isLocalActive || expectedGeneration !== sessionGeneration) {
+            return undefined;
+        }
+        return task();
+    });
+    replyQueue = run.catch(() => {});
+    return run;
+}
 
 const VAD_MODES = {
     NORMAL: { energyThreshold: 0.01, speechFramesRequired: 3, silenceFramesRequired: 30 },
@@ -117,7 +131,7 @@ function processVad(pcm16kBuffer, streamState = audioStreams.system) {
             streamState.speechBuffers = [];
             console.log(`[LocalAI] Speech ended [${streamState.speakerLabel}], accumulated`, audioData.length, 'bytes');
             sendToRenderer('update-status', 'Transcribing...');
-            handleSpeechEnd(audioData, streamState.speakerLabel);
+            enqueueTurn(() => handleSpeechEnd(audioData, streamState.speakerLabel));
             return;
         }
     }
@@ -504,6 +518,8 @@ function processLocalAudio(monoChunk24k, source = 'system') {
 
 function closeLocalSession() {
     isLocalActive = false;
+    sessionGeneration += 1;
+    replyQueue = Promise.resolve();
     initializationController?.abort();
     initializationController = null;
     stopNativeServer(llamaProcess);
@@ -543,7 +559,7 @@ async function sendLocalText(text) {
     }
 
     try {
-        await sendToLlama(text);
+        await enqueueTurn(() => sendToLlama(text));
         return { success: true };
     } catch (error) {
         return { success: false, error: error.message };
