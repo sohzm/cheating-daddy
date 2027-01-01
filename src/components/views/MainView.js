@@ -698,6 +698,7 @@ export class MainView extends LitElement {
         _geminiKey: { state: true },
         _groqKey: { state: true },
         _openaiKey: { state: true },
+        _openaiModel: { state: true },
         _geminiLiveModel: { state: true },
         _groqModel: { state: true },
         _groqImageModel: { state: true },
@@ -727,6 +728,7 @@ export class MainView extends LitElement {
         this._geminiKey = '';
         this._groqKey = '';
         this._openaiKey = '';
+        this._openaiModel = 'gpt-4o-mini';
         this._geminiLiveModel = 'gemini-3.8-live';
         this._groqModel = 'qwen/qwen3.8-27b';
         this._groqImageModel = 'qwen/qwen3.8-27b';
@@ -766,7 +768,8 @@ export class MainView extends LitElement {
             this._token = creds.cloudToken || '';
             this._geminiKey = (await cheatingDaddy.storage.getApiKey().catch(() => '')) || '';
             this._groqKey = (await cheatingDaddy.storage.getGroqApiKey().catch(() => '')) || '';
-            this._openaiKey = creds.openaiKey || '';
+            this._openaiKey = (await cheatingDaddy.storage.getOpenaiApiKey().catch(() => '')) || '';
+            this._openaiModel = config.openaiModel || 'gpt-4o-mini';
             this._geminiLiveModel = config.geminiLiveModel || 'gemini-3.8-live';
             this._groqModel = config.groqModel || 'qwen/qwen3.8-27b';
             this._groqImageModel = config.groqImageModel || 'qwen/qwen3.8-27b';
@@ -971,10 +974,14 @@ export class MainView extends LitElement {
 
     async _saveOpenaiKey(val) {
         this._openaiKey = val;
-        try {
-            const creds = await cheatingDaddy.storage.getCredentials().catch(() => ({}));
-            await cheatingDaddy.storage.setCredentials({ ...creds, openaiKey: val });
-        } catch (e) {}
+        this._keyError = false;
+        await cheatingDaddy.storage.setOpenaiApiKey(val);
+        this.requestUpdate();
+    }
+
+    async _saveOpenaiModel(val) {
+        this._openaiModel = val;
+        await cheatingDaddy.storage.updateConfig('openaiModel', val);
         this.requestUpdate();
     }
 
@@ -1023,7 +1030,7 @@ export class MainView extends LitElement {
         if (this.isInitializing || this.downloadProgress.active) return;
 
         if (this._mode === 'byok') {
-            if (!this._geminiKey.trim()) {
+            if (!this._geminiKey.trim() && !this._groqKey.trim() && !this._openaiKey.trim()) {
                 this._keyError = true;
                 this.requestUpdate();
                 return;
@@ -1228,7 +1235,45 @@ export class MainView extends LitElement {
                     </label>
 
                     <div class="config-note">
-                        If the Groq API key is empty, Gemini Live is used for answers instead. Its answer quality may be lower.
+                        Fallback order for text and screenshots: Gemini → Groq → OpenAI (if configured).
+                    </div>
+                </div>
+            </details>
+
+            <details class="config-section">
+                <summary class="config-summary">
+                    <span class="config-summary-text">
+                        <span class="config-summary-title">Fallback (OpenAI)</span>
+                        <span class="config-summary-description">Optional GPT backup when Gemini and Groq fail</span>
+                    </span>
+                    ${this._renderConfigChevron()}
+                </summary>
+                <div class="config-content">
+                    <div class="form-group">
+                        <label class="form-label">OpenAI API Key</label>
+                        <input
+                            type="password"
+                            placeholder="Optional"
+                            .value=${this._openaiKey}
+                            @input=${e => this._saveOpenaiKey(e.target.value)}
+                        />
+                        <div class="form-hint">
+                            <span class="link" @click=${() => this.onExternalLink('https://platform.openai.com/api-keys')}>Get OpenAI key</span>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">OpenAI Model</label>
+                        <input
+                            type="text"
+                            placeholder="gpt-4o-mini"
+                            .value=${this._openaiModel}
+                            @input=${e => this._saveOpenaiModel(e.target.value)}
+                        />
+                    </div>
+
+                    <div class="config-note">
+                        Used automatically only when Gemini and Groq both fail or exceed rate limits. Leave blank to skip OpenAI.
                     </div>
                 </div>
             </details>

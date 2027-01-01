@@ -56,6 +56,13 @@ const storage = {
     async setGroqApiKey(groqApiKey) {
         return ipcRenderer.invoke('storage:set-groq-api-key', groqApiKey);
     },
+    async getOpenaiApiKey() {
+        const result = await ipcRenderer.invoke('storage:get-openai-api-key');
+        return result.success ? result.data : '';
+    },
+    async setOpenaiApiKey(openaiApiKey) {
+        return ipcRenderer.invoke('storage:set-openai-api-key', openaiApiKey);
+    },
 
     // Preferences
     async getPreferences() {
@@ -141,16 +148,23 @@ function arrayBufferToBase64(buffer) {
 }
 
 async function initializeGemini(profile = 'interview', language = 'en-US') {
-    const apiKey = await storage.getApiKey();
-    if (apiKey) {
-        const prefs = await storage.getPreferences();
-        const success = await ipcRenderer.invoke('initialize-gemini', apiKey, prefs.customPrompt || '', profile, language);
+    const [apiKey, groqKey, openaiKey, prefs] = await Promise.all([
+        storage.getApiKey(),
+        storage.getGroqApiKey(),
+        storage.getOpenaiApiKey(),
+        storage.getPreferences(),
+    ]);
+    if (apiKey || groqKey || openaiKey) {
+        const success = await ipcRenderer.invoke('initialize-gemini', apiKey || '', prefs.customPrompt || '', profile, language);
         if (success) {
-            cheatingDaddy.setStatus('Live');
+            cheatingDaddy.setStatus(apiKey ? 'Live' : 'Fallback ready');
+            return true;
         } else {
             cheatingDaddy.setStatus('error');
+            return false;
         }
     }
+    return false;
 }
 
 async function initializeLocal(profile = 'interview') {
@@ -647,7 +661,8 @@ async function captureManualScreenshot(imageQuality = null) {
                 });
 
                 if (result.success) {
-                    console.log(`Image response completed from ${result.model}`);
+                    const source = result.provider ? `${result.provider} (${result.model})` : result.model;
+                    console.log(`Image response completed from ${source}`);
                     // Response already displayed via streaming events (new-response/update-response)
                 } else {
                     console.error('Failed to get image response:', result.error);

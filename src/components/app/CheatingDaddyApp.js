@@ -627,8 +627,12 @@ export class CheatingDaddyApp extends LitElement {
                 return;
             }
         } else {
-            const apiKey = await cheatingDaddy.storage.getApiKey();
-            if (!apiKey || apiKey === '') {
+            const [apiKey, groqKey, openaiKey] = await Promise.all([
+                cheatingDaddy.storage.getApiKey(),
+                cheatingDaddy.storage.getGroqApiKey(),
+                cheatingDaddy.storage.getOpenaiApiKey(),
+            ]);
+            if (!apiKey?.trim() && !groqKey?.trim() && !openaiKey?.trim()) {
                 const mainView = this.shadowRoot.querySelector('main-view');
                 if (mainView && mainView.triggerApiKeyError) {
                     mainView.triggerApiKeyError();
