@@ -56,6 +56,13 @@ const storage = {
     async setGroqApiKey(groqApiKey) {
         return ipcRenderer.invoke('storage:set-groq-api-key', groqApiKey);
     },
+    async getOpenaiApiKey() {
+        const result = await ipcRenderer.invoke('storage:get-openai-api-key');
+        return result.success ? result.data : '';
+    },
+    async setOpenaiApiKey(openaiApiKey) {
+        return ipcRenderer.invoke('storage:set-openai-api-key', openaiApiKey);
+    },
 
     // Preferences
     async getPreferences() {
@@ -141,16 +148,30 @@ function arrayBufferToBase64(buffer) {
 }
 
 async function initializeGemini(profile = 'interview', language = 'en-US') {
-    const apiKey = await storage.getApiKey();
-    if (apiKey) {
-        const prefs = await storage.getPreferences();
-        const success = await ipcRenderer.invoke('initialize-gemini', apiKey, prefs.customPrompt || '', profile, language);
-        if (success) {
-            cheatingDaddy.setStatus('Live');
-        } else {
-            cheatingDaddy.setStatus('error');
+    const [apiKey, groqKey, openaiKey, prefs] = await Promise.all([
+        storage.getApiKey(),
+        storage.getGroqApiKey(),
+        storage.getOpenaiApiKey(),
+        storage.getPreferences(),
+    ]);
+    if (apiKey || groqKey || openaiKey) {
+        const result = await ipcRenderer.invoke('initialize-gemini', apiKey || '', prefs.customPrompt || '', profile, language);
+        const normalized =
+            typeof result === 'object' && result !== null
+                ? result
+                : { success: Boolean(result), mode: result ? 'live' : 'none', audioAvailable: Boolean(result) };
+
+        if (normalized.success) {
+            if (normalized.mode === 'live') {
+                cheatingDaddy.setStatus('Live');
+            }
+            return normalized;
         }
+
+        cheatingDaddy.setStatus('error');
+        return normalized;
     }
+    return { success: false, mode: 'none', audioAvailable: false, error: 'No API key configured' };
 }
 
 async function initializeLocal(profile = 'interview') {
@@ -198,7 +219,7 @@ ipcRenderer.on('update-status', (event, status) => {
     cheatingDaddy.setStatus(status);
 });
 
-async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'medium') {
+async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'medium', options = {}) {
     // Store the image quality for manual screenshots
     currentImageQuality = imageQuality;
 
@@ -207,7 +228,17 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
     const audioMode = preferencesCache.audioMode || 'speaker_only';
 
     try {
-        if (isMacOS) {
+        if (options.audioAvailable === false) {
+            mediaStream = await navigator.mediaDevices.getDisplayMedia({
+                video: {
+                    frameRate: 1,
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 },
+                },
+                audio: false,
+            });
+            console.log('Fallback text/screenshot-only mode — live audio capture disabled');
+        } else if (isMacOS) {
             // On macOS, use SystemAudioDump for audio and getDisplayMedia for screen
             console.log('Starting macOS capture with SystemAudioDump...');
 
@@ -647,11 +678,14 @@ async function captureManualScreenshot(imageQuality = null) {
                 });
 
                 if (result.success) {
-                    console.log(`Image response completed from ${result.model}`);
+                    const source = result.provider ? `${result.provider} (${result.model})` : result.model;
+                    console.log(`Image response completed from ${source}`);
                     // Response already displayed via streaming events (new-response/update-response)
                 } else {
                     console.error('Failed to get image response:', result.error);
-                    cheatingDaddy.addNewResponse(`Error: ${result.error}`);
+                    if (!result.errorAlreadyDisplayed) {
+                        cheatingDaddy.addNewResponse(`Error: ${result.error}`);
+                    }
                 }
             };
             reader.readAsDataURL(blob);

@@ -13,11 +13,13 @@ const DEFAULT_CONFIG = {
     groqModel: 'qwen/qwen3.8-27b',
     groqImageModel: 'qwen/qwen3.8-27b',
     disableGroqThinking: true,
+    openaiModel: 'gpt-4o-mini',
 };
 
 const DEFAULT_CREDENTIALS = {
     apiKey: '',
     groqApiKey: '',
+    openaiApiKey: '',
 };
 
 const DEFAULT_PREFERENCES = {
@@ -207,6 +209,14 @@ function getGroqApiKey() {
 
 function setGroqApiKey(groqApiKey) {
     return setCredentials({ groqApiKey });
+}
+
+function getOpenaiApiKey() {
+    return getCredentials().openaiApiKey || '';
+}
+
+function setOpenaiApiKey(openaiApiKey) {
+    return setCredentials({ openaiApiKey });
 }
 
 // ============ PREFERENCES ============
@@ -513,6 +523,8 @@ module.exports = {
     setApiKey,
     getGroqApiKey,
     setGroqApiKey,
+    getOpenaiApiKey,
+    setOpenaiApiKey,
 
     // Preferences
     getPreferences,
