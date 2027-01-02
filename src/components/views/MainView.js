@@ -698,6 +698,7 @@ export class MainView extends LitElement {
         _geminiKey: { state: true },
         _groqKey: { state: true },
         _openaiKey: { state: true },
+        _openaiKeyError: { state: true },
         _openaiModel: { state: true },
         _geminiLiveModel: { state: true },
         _groqModel: { state: true },
@@ -728,6 +729,7 @@ export class MainView extends LitElement {
         this._geminiKey = '';
         this._groqKey = '';
         this._openaiKey = '';
+        this._openaiKeyError = '';
         this._openaiModel = 'gpt-4o-mini';
         this._geminiLiveModel = 'gemini-3.8-live';
         this._groqModel = 'qwen/qwen3.8-27b';
@@ -972,10 +974,21 @@ export class MainView extends LitElement {
         this.requestUpdate();
     }
 
-    async _saveOpenaiKey(val) {
+    async _saveOpenaiKey(val, inputEl = null) {
+        const previousKey = this._openaiKey;
+        const result = await cheatingDaddy.storage.setOpenaiApiKey(val);
+        if (!result || !result.success) {
+            this._openaiKeyError = result?.error || 'Failed to save OpenAI API key';
+            this._openaiKey = previousKey;
+            if (inputEl) {
+                inputEl.value = previousKey;
+            }
+            this.requestUpdate();
+            return;
+        }
+        this._openaiKeyError = '';
         this._openaiKey = val;
         this._keyError = false;
-        await cheatingDaddy.storage.setOpenaiApiKey(val);
         this.requestUpdate();
     }
 
@@ -1254,9 +1267,11 @@ export class MainView extends LitElement {
                         <input
                             type="password"
                             placeholder="Optional"
+                            class=${this._openaiKeyError ? 'error' : ''}
                             .value=${this._openaiKey}
-                            @input=${e => this._saveOpenaiKey(e.target.value)}
+                            @input=${e => this._saveOpenaiKey(e.target.value, e.target)}
                         />
+                        ${this._openaiKeyError ? html`<div class="form-hint" style="color: var(--danger, #ef4444);">${this._openaiKeyError}</div>` : ''}
                         <div class="form-hint">
                             <span class="link" @click=${() => this.onExternalLink('https://platform.openai.com/api-keys')}>Get OpenAI key</span>
                         </div>

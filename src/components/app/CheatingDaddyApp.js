@@ -388,6 +388,7 @@ export class CheatingDaddyApp extends LitElement {
         _updateAvailable: { state: true },
         _whisperDownloading: { state: true },
         _localAiDownloadProgress: { state: true },
+        _audioAvailable: { state: true },
     };
 
     constructor() {
@@ -408,6 +409,9 @@ export class CheatingDaddyApp extends LitElement {
         this._isClickThrough = false;
         this._awaitingNewResponse = false;
         this._currentResponseIsComplete = true;
+        this._textRequestInFlight = false;
+        this._responseIndexByRequestId = new Map();
+        this._audioAvailable = true;
         this.shouldAnimateResponse = false;
         this._storageLoaded = false;
         this._timerInterval = null;
@@ -536,6 +540,34 @@ export class CheatingDaddyApp extends LitElement {
     }
 
     addNewResponse(response) {
+        if (response && typeof response === 'object' && typeof response.text === 'string') {
+            const { requestId, text } = response;
+            if (requestId && this._responseIndexByRequestId.has(requestId)) {
+                const idx = this._responseIndexByRequestId.get(requestId);
+                if (idx >= 0 && idx < this.responses.length) {
+                    const updated = [...this.responses];
+                    updated[idx] = text;
+                    this.responses = updated;
+                    this._awaitingNewResponse = false;
+                    this.requestUpdate();
+                    return;
+                }
+            }
+
+            const wasOnLatest = this.currentResponseIndex === this.responses.length - 1;
+            const nextIndex = this.responses.length;
+            this.responses = [...this.responses, text];
+            if (requestId) {
+                this._responseIndexByRequestId.set(requestId, nextIndex);
+            }
+            if (wasOnLatest || this.currentResponseIndex === -1) {
+                this.currentResponseIndex = nextIndex;
+            }
+            this._awaitingNewResponse = false;
+            this.requestUpdate();
+            return;
+        }
+
         const wasOnLatest = this.currentResponseIndex === this.responses.length - 1;
         this.responses = [...this.responses, response];
         if (wasOnLatest || this.currentResponseIndex === -1) {
@@ -546,6 +578,22 @@ export class CheatingDaddyApp extends LitElement {
     }
 
     updateCurrentResponse(response) {
+        if (response && typeof response === 'object' && typeof response.text === 'string') {
+            const { requestId, text } = response;
+            if (requestId && this._responseIndexByRequestId.has(requestId)) {
+                const idx = this._responseIndexByRequestId.get(requestId);
+                if (idx >= 0 && idx < this.responses.length) {
+                    const updated = [...this.responses];
+                    updated[idx] = text;
+                    this.responses = updated;
+                    this.requestUpdate();
+                    return;
+                }
+            }
+            this.addNewResponse(response);
+            return;
+        }
+
         if (this.responses.length > 0) {
             this.responses = [...this.responses.slice(0, -1), response];
         } else {
@@ -569,6 +617,9 @@ export class CheatingDaddyApp extends LitElement {
                 await ipcRenderer.invoke('close-session');
             }
             this.sessionActive = false;
+            this._audioAvailable = true;
+            this._textRequestInFlight = false;
+            this._responseIndexByRequestId.clear();
             this._stopTimer();
             this.currentView = 'main';
         } else {
@@ -598,6 +649,8 @@ export class CheatingDaddyApp extends LitElement {
     async handleStart() {
         const prefs = await cheatingDaddy.storage.getPreferences();
         const providerMode = prefs.providerMode === 'cloud' ? 'byok' : prefs.providerMode || 'byok';
+
+        let audioAvailable = true;
 
         if (providerMode === 'cloud') {
             const creds = await cheatingDaddy.storage.getCredentials();
@@ -640,10 +693,20 @@ export class CheatingDaddyApp extends LitElement {
                 return;
             }
 
-            await cheatingDaddy.initializeGemini(this.selectedProfile, this.selectedLanguage);
+            const initResult = await cheatingDaddy.initializeGemini(this.selectedProfile, this.selectedLanguage);
+            if (!initResult || !initResult.success) {
+                const mainView = this.shadowRoot.querySelector('main-view');
+                if (mainView && mainView.triggerApiKeyError) {
+                    mainView.triggerApiKeyError();
+                }
+                return;
+            }
+            audioAvailable = initResult.audioAvailable !== false;
         }
 
-        cheatingDaddy.startCapture(this.selectedScreenshotInterval, this.selectedImageQuality);
+        this._audioAvailable = audioAvailable;
+        this._responseIndexByRequestId.clear();
+        cheatingDaddy.startCapture(this.selectedScreenshotInterval, this.selectedImageQuality, { audioAvailable });
         this.responses = [];
         this.currentResponseIndex = -1;
         this.startTime = Date.now();
@@ -706,12 +769,26 @@ export class CheatingDaddyApp extends LitElement {
     }
 
     async handleSendText(message) {
-        const result = await window.cheatingDaddy.sendTextMessage(message);
-        if (!result.success) {
-            this.setStatus('Error sending message: ' + result.error);
-        } else {
-            this.setStatus('Message sent...');
-            this._awaitingNewResponse = true;
+        if (!message || !message.trim()) return;
+        if (this._textRequestInFlight) {
+            this.setStatus('Waiting for current response...');
+            return;
+        }
+
+        this._textRequestInFlight = true;
+        this._awaitingNewResponse = true;
+        this._currentResponseIsComplete = false;
+        this.setStatus('Sending message...');
+
+        try {
+            const result = await window.cheatingDaddy.sendTextMessage(message);
+            if (!result.success) {
+                this._awaitingNewResponse = false;
+                this._currentResponseIsComplete = true;
+                this.setStatus('Error sending message: ' + result.error);
+            }
+        } finally {
+            this._textRequestInFlight = false;
         }
     }
 
@@ -961,6 +1038,7 @@ export class CheatingDaddyApp extends LitElement {
                 </div>
                 <div class="live-bar-center">${profileLabels[this.selectedProfile] || 'Session'}</div>
                 <div class="live-bar-right">
+                    ${!this._audioAvailable ? html`<span class="live-bar-text">[text/screenshot only]</span>` : ''}
                     ${this.statusText ? html`<span class="live-bar-text">${this.statusText}</span>` : ''}
                     <span class="live-bar-text">${this.getElapsedTime()}</span>
                     ${this._isClickThrough ? html`<span class="live-bar-text">[click through]</span>` : ''}

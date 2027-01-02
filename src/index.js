@@ -149,7 +149,10 @@ function setupStorageIpcHandlers() {
 
     ipcMain.handle('storage:set-openai-api-key', async (event, openaiApiKey) => {
         try {
-            storage.setOpenaiApiKey(openaiApiKey);
+            const saved = storage.setOpenaiApiKey(openaiApiKey);
+            if (!saved) {
+                return { success: false, error: 'Failed to save OpenAI API key' };
+            }
             return { success: true };
         } catch (error) {
             console.error('Error setting OpenAI API key:', error);

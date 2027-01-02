@@ -155,16 +155,23 @@ async function initializeGemini(profile = 'interview', language = 'en-US') {
         storage.getPreferences(),
     ]);
     if (apiKey || groqKey || openaiKey) {
-        const success = await ipcRenderer.invoke('initialize-gemini', apiKey || '', prefs.customPrompt || '', profile, language);
-        if (success) {
-            cheatingDaddy.setStatus(apiKey ? 'Live' : 'Fallback ready');
-            return true;
-        } else {
-            cheatingDaddy.setStatus('error');
-            return false;
+        const result = await ipcRenderer.invoke('initialize-gemini', apiKey || '', prefs.customPrompt || '', profile, language);
+        const normalized =
+            typeof result === 'object' && result !== null
+                ? result
+                : { success: Boolean(result), mode: result ? 'live' : 'none', audioAvailable: Boolean(result) };
+
+        if (normalized.success) {
+            if (normalized.mode === 'live') {
+                cheatingDaddy.setStatus('Live');
+            }
+            return normalized;
         }
+
+        cheatingDaddy.setStatus('error');
+        return normalized;
     }
-    return false;
+    return { success: false, mode: 'none', audioAvailable: false, error: 'No API key configured' };
 }
 
 async function initializeLocal(profile = 'interview') {
@@ -212,7 +219,7 @@ ipcRenderer.on('update-status', (event, status) => {
     cheatingDaddy.setStatus(status);
 });
 
-async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'medium') {
+async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'medium', options = {}) {
     // Store the image quality for manual screenshots
     currentImageQuality = imageQuality;
 
@@ -221,7 +228,17 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
     const audioMode = preferencesCache.audioMode || 'speaker_only';
 
     try {
-        if (isMacOS) {
+        if (options.audioAvailable === false) {
+            mediaStream = await navigator.mediaDevices.getDisplayMedia({
+                video: {
+                    frameRate: 1,
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 },
+                },
+                audio: false,
+            });
+            console.log('Fallback text/screenshot-only mode — live audio capture disabled');
+        } else if (isMacOS) {
             // On macOS, use SystemAudioDump for audio and getDisplayMedia for screen
             console.log('Starting macOS capture with SystemAudioDump...');
 
@@ -666,7 +683,9 @@ async function captureManualScreenshot(imageQuality = null) {
                     // Response already displayed via streaming events (new-response/update-response)
                 } else {
                     console.error('Failed to get image response:', result.error);
-                    cheatingDaddy.addNewResponse(`Error: ${result.error}`);
+                    if (!result.errorAlreadyDisplayed) {
+                        cheatingDaddy.addNewResponse(`Error: ${result.error}`);
+                    }
                 }
             };
             reader.readAsDataURL(blob);

@@ -50,20 +50,57 @@ let messageBuffer = '';
 let groqRequestStartedForTurn = false;
 let geminiLiveUnavailable = false;
 let geminiLastError = null;
-let lastPromptText = '';
-let geminiTurnAnswered = false;
-let fallbackTriggeredForTurn = false;
+let sessionGeneration = 0;
+let nextRequestId = 0;
+let currentLiveSessionState = null;
 
 const GROQ_MAX_COMPLETION_TOKENS = 16384;
 const GROQ_EMPTY_RESPONSE_MESSAGE =
     'Groq reached the maximum completion-token limit before returning a final answer. Disable thinking in Home → AI responses and try again.';
 
 // Reconnection variables
-let isUserClosing = false;
 let sessionParams = null;
 let reconnectAttempts = 0;
 const MAX_RECONNECT_ATTEMPTS = 3;
 const RECONNECT_DELAY = 2000;
+
+function isSessionGenerationActive(generation) {
+    return generation === sessionGeneration;
+}
+
+function createRequestId(prefix = 'req') {
+    return `${prefix}-${++nextRequestId}`;
+}
+
+function emitResponseChunk(text, isFirst, requestId, emittedRef) {
+    if (!requestId) {
+        sendToRenderer(isFirst ? 'new-response' : 'update-response', text);
+        if (emittedRef) emittedRef.started = true;
+        return;
+    }
+
+    const shouldReplace = Boolean(isFirst && emittedRef?.started);
+    const channel = isFirst ? 'new-response' : 'update-response';
+    sendToRenderer(channel, {
+        requestId,
+        text,
+        replace: shouldReplace,
+    });
+    if (emittedRef) emittedRef.started = true;
+}
+
+function emitResponseError(errorMessage, requestId, emittedRef) {
+    if (!requestId) {
+        sendToRenderer('new-response', errorMessage);
+        return;
+    }
+    sendToRenderer('new-response', {
+        requestId,
+        text: errorMessage,
+        replace: Boolean(emittedRef?.started),
+    });
+    if (emittedRef) emittedRef.started = true;
+}
 
 function sendToRenderer(channel, data) {
     const windows = BrowserWindow.getAllWindows();
@@ -86,15 +123,14 @@ function buildContextMessage() {
 
 // Conversation management functions
 function initializeNewSession(profile = null, customPrompt = null) {
+    sessionGeneration++;
+    currentLiveSessionState = null;
     currentSessionId = Date.now().toString();
     startTransportLog(currentSessionId);
     currentTranscription = '';
     groqRequestStartedForTurn = false;
     geminiLiveUnavailable = false;
     geminiLastError = null;
-    lastPromptText = '';
-    geminiTurnAnswered = false;
-    fallbackTriggeredForTurn = false;
     conversationHistory = [];
     screenAnalysisHistory = [];
     groqConversationHistory = [];
@@ -332,6 +368,42 @@ function summarizeProviderFailures(failures) {
     return `All AI providers failed — ${details}`;
 }
 
+function buildHttpConversationHistory(maxMessages = 20) {
+    const merged = [];
+    const seenPairs = new Set();
+
+    for (const turn of conversationHistory) {
+        const userText = turn?.transcription?.trim();
+        const assistantText = turn?.ai_response?.trim();
+        if (!userText || !assistantText) continue;
+        seenPairs.add(`${userText}\0${assistantText}`);
+        merged.push({ role: 'user', content: userText });
+        merged.push({ role: 'assistant', content: assistantText });
+    }
+
+    for (let i = 0; i < groqConversationHistory.length; i++) {
+        const current = groqConversationHistory[i];
+        const next = groqConversationHistory[i + 1];
+        if (current?.role === 'user' && next?.role === 'assistant') {
+            const userText = (current.content || '').trim();
+            const assistantText = (next.content || '').trim();
+            const pairKey = `${userText}\0${assistantText}`;
+            if (userText && assistantText && !seenPairs.has(pairKey)) {
+                seenPairs.add(pairKey);
+                merged.push({ role: 'user', content: userText });
+                merged.push({ role: 'assistant', content: assistantText });
+            }
+            i++;
+            continue;
+        }
+        if (current && (current.role === 'user' || current.role === 'assistant') && typeof current.content === 'string' && current.content.trim()) {
+            merged.push({ role: current.role, content: current.content.trim() });
+        }
+    }
+
+    return merged.length > maxMessages ? merged.slice(-maxMessages) : merged;
+}
+
 function appendFallbackHistory(userText, assistantText) {
     groqConversationHistory.push({
         role: 'user',
@@ -346,7 +418,7 @@ function appendFallbackHistory(userText, assistantText) {
     }
 }
 
-function sendFinalTranscriptionToGroq() {
+function sendFinalTranscriptionToGroq(liveState = null) {
     if (!hasGroqKey() || groqRequestStartedForTurn) {
         return;
     }
@@ -357,7 +429,23 @@ function sendFinalTranscriptionToGroq() {
     }
 
     groqRequestStartedForTurn = true;
-    sendTextWithFallback(transcription, { skipGemini: true });
+    const requestGeneration = liveState?.sessionGeneration ?? sessionGeneration;
+    if (liveState) {
+        liveState.pendingTranscription = transcription;
+        liveState.fallbackTriggered = true;
+    }
+
+    sendTextWithFallback(transcription, {
+        skipGemini: true,
+        sessionGeneration: requestGeneration,
+    }).then(result => {
+        if (liveState && isSessionGenerationActive(requestGeneration) && result?.success) {
+            liveState.answered = true;
+            if (liveState.pendingTranscription === transcription) {
+                liveState.pendingTranscription = '';
+            }
+        }
+    });
 }
 
 function trimConversationHistoryForGemma(history, maxChars = 42000) {
@@ -407,7 +495,15 @@ function getGroqReasoningOptions(model, disableThinking) {
     return {};
 }
 
-async function sendTextToGeminiHttp(transcription, history = []) {
+async function sendTextToGeminiHttp(transcription, history = [], options = {}) {
+    const isStale = typeof options.isStale === 'function' ? options.isStale : () => false;
+    const requestId = options.requestId || null;
+    const emittedRef = options.emittedRef || null;
+
+    if (isStale()) {
+        return { success: false, stale: true, provider: 'gemini', error: 'Session changed' };
+    }
+
     const apiKey = getApiKey();
     if (!apiKey || apiKey.trim() === '') {
         return { success: false, skipped: true, provider: 'gemini', error: 'Gemini API key not configured' };
@@ -449,16 +545,27 @@ async function sendTextToGeminiHttp(transcription, history = []) {
             },
         });
 
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'gemini', model, error: 'Session changed' };
+        }
+
         let fullText = '';
         let isFirst = true;
 
         for await (const chunk of response) {
+            if (isStale()) {
+                return { success: false, stale: true, provider: 'gemini', model, error: 'Session changed' };
+            }
             const chunkText = chunk.text;
             if (chunkText) {
                 fullText += chunkText;
-                sendToRenderer(isFirst ? 'new-response' : 'update-response', fullText);
+                emitResponseChunk(fullText, isFirst, requestId, emittedRef);
                 isFirst = false;
             }
+        }
+
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'gemini', model, error: 'Session changed' };
         }
 
         const cleanedResponse = fullText.trim();
@@ -475,6 +582,9 @@ async function sendTextToGeminiHttp(transcription, history = []) {
         console.log(`[AI Fallback] Text response answered by Gemini (${model})`);
         return { success: true, provider: 'gemini', model, text: cleanedResponse };
     } catch (error) {
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'gemini', model, error: 'Session changed' };
+        }
         const reason = formatProviderError(error);
         console.error(`[AI Fallback] Gemini text error (${model}):`, reason);
         logTransportEvent('gemini.text.error', {
@@ -486,6 +596,14 @@ async function sendTextToGeminiHttp(transcription, history = []) {
 }
 
 async function sendToGroq(transcription, options = {}) {
+    const isStale = typeof options.isStale === 'function' ? options.isStale : () => false;
+    const requestId = options.requestId || null;
+    const emittedRef = options.emittedRef || null;
+
+    if (isStale()) {
+        return { success: false, stale: true, provider: 'groq', error: 'Session changed' };
+    }
+
     const groqApiKey = getGroqApiKey();
     if (!groqApiKey || groqApiKey.trim() === '') {
         console.log('[AI Fallback] No Groq API key configured, skipping Groq');
@@ -499,7 +617,7 @@ async function sendToGroq(transcription, options = {}) {
 
     const config = getConfig();
     const modelToUse = config.groqModel;
-    const history = Array.isArray(options.history) ? options.history : groqConversationHistory;
+    const history = Array.isArray(options.history) ? options.history : buildHttpConversationHistory();
     const requestMessages = [
         { role: 'system', content: currentSystemPrompt || 'You are a helpful assistant.' },
         ...history,
@@ -529,8 +647,15 @@ async function sendToGroq(transcription, options = {}) {
             }),
         });
 
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'groq', model: modelToUse, error: 'Session changed' };
+        }
+
         if (!response.ok) {
             const errorText = await response.text().catch(() => '');
+            if (isStale()) {
+                return { success: false, stale: true, provider: 'groq', model: modelToUse, error: 'Session changed' };
+            }
             const errorMessage = extractHttpErrorMessage('Groq', response.status, errorText);
             console.error(`[AI Fallback] Groq text error (${modelToUse}):`, errorMessage);
             logTransportEvent('groq.text.http_error', {
@@ -553,6 +678,12 @@ async function sendToGroq(transcription, options = {}) {
 
         while (true) {
             const { done, value } = await reader.read();
+            if (isStale()) {
+                try {
+                    reader.cancel();
+                } catch {}
+                return { success: false, stale: true, provider: 'groq', model: modelToUse, error: 'Session changed' };
+            }
             if (done) break;
 
             const chunk = decoder.decode(value, { stream: true });
@@ -577,7 +708,7 @@ async function sendToGroq(transcription, options = {}) {
                         fullText += token;
                         const displayText = stripThinkingTags(fullText);
                         if (displayText) {
-                            sendToRenderer(isFirst ? 'new-response' : 'update-response', displayText);
+                            emitResponseChunk(displayText, isFirst, requestId, emittedRef);
                             isFirst = false;
                         }
                     }
@@ -590,12 +721,14 @@ async function sendToGroq(transcription, options = {}) {
             }
         }
 
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'groq', model: modelToUse, error: 'Session changed' };
+        }
+
         const cleanedResponse = stripThinkingTags(fullText);
         const modelKey = modelToUse.split('/').pop();
 
-        const systemPromptChars = (currentSystemPrompt || 'You are a helpful assistant.').length;
-        const historyChars = requestMessages.reduce((sum, msg) => sum + (msg.content || '').length, 0);
-        const inputChars = systemPromptChars + historyChars;
+        const inputChars = requestMessages.reduce((sum, msg) => sum + (msg.content || '').length, 0);
         const outputChars = cleanedResponse.length;
 
         incrementCharUsage('groq', modelKey, inputChars + outputChars);
@@ -610,9 +743,7 @@ async function sendToGroq(transcription, options = {}) {
             return { success: false, provider: 'groq', model: modelToUse, error: GROQ_EMPTY_RESPONSE_MESSAGE };
         }
 
-        if (options.saveTurn === false) {
-            // Caller manages conversation history and persistence
-        } else {
+        if (options.saveTurn !== false) {
             appendFallbackHistory(transcription, cleanedResponse);
             saveConversationTurn(transcription, cleanedResponse);
         }
@@ -624,6 +755,9 @@ async function sendToGroq(transcription, options = {}) {
         console.log(`[AI Fallback] Text response answered by Groq (${modelToUse})`);
         return { success: true, provider: 'groq', model: modelToUse, text: cleanedResponse };
     } catch (error) {
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'groq', model: modelToUse, error: 'Session changed' };
+        }
         const reason = formatProviderError(error);
         console.error(`[AI Fallback] Error calling Groq API (${modelToUse}):`, reason);
         logTransportEvent('groq.text.error', {
@@ -633,7 +767,15 @@ async function sendToGroq(transcription, options = {}) {
     }
 }
 
-async function sendToOpenai(transcription, history = []) {
+async function sendToOpenai(transcription, history = [], options = {}) {
+    const isStale = typeof options.isStale === 'function' ? options.isStale : () => false;
+    const requestId = options.requestId || null;
+    const emittedRef = options.emittedRef || null;
+
+    if (isStale()) {
+        return { success: false, stale: true, provider: 'openai', error: 'Session changed' };
+    }
+
     const openaiApiKey = getOpenaiApiKey();
     const config = getConfig();
     const modelToUse = config.openaiModel || DEFAULT_OPENAI_MODEL;
@@ -661,9 +803,14 @@ async function sendToOpenai(transcription, history = []) {
         prompt: transcription.trim(),
         stream: true,
         onChunk: (fullText, isFirst) => {
-            sendToRenderer(isFirst ? 'new-response' : 'update-response', fullText);
+            if (isStale()) return;
+            emitResponseChunk(fullText, isFirst, requestId, emittedRef);
         },
     });
+
+    if (isStale()) {
+        return { success: false, stale: true, provider: 'openai', model: modelToUse, error: 'Session changed' };
+    }
 
     if (result.success) {
         logTransportEvent('openai.text.completed', {
@@ -690,22 +837,30 @@ async function sendTextWithFallback(text, options = {}) {
         return { success: false, error: 'Empty message' };
     }
 
+    const requestGeneration = options.sessionGeneration ?? sessionGeneration;
+    const isStale = () => !isSessionGenerationActive(requestGeneration);
+    const requestId = options.requestId || createRequestId('text');
+    const emittedRef = { started: false };
     const failures = Array.isArray(options.initialFailures) ? [...options.initialFailures] : [];
-    const historySnapshot = [...groqConversationHistory];
+    const historySnapshot = buildHttpConversationHistory();
     const skipGemini = Boolean(options.skipGemini);
+
+    const providerOptions = { history: historySnapshot, saveTurn: false, requestId, emittedRef, isStale };
 
     // 1. Gemini first (if configured and not explicitly skipped for a failed live turn)
     if (!skipGemini) {
+        if (isStale()) return { success: false, stale: true, error: 'Session changed' };
         if (hasGeminiKey()) {
             sendToRenderer('update-status', 'Generating with Gemini...');
-            const geminiResult = await sendTextToGeminiHttp(trimmed, historySnapshot);
+            const geminiResult = await sendTextToGeminiHttp(trimmed, historySnapshot, providerOptions);
+            if (isStale() || geminiResult.stale) return { success: false, stale: true, error: 'Session changed' };
             if (geminiResult.success) {
                 geminiLiveUnavailable = false;
                 geminiLastError = null;
                 appendFallbackHistory(trimmed, geminiResult.text);
                 saveConversationTurn(trimmed, geminiResult.text);
                 sendToRenderer('update-status', 'Listening...');
-                return geminiResult;
+                return { ...geminiResult, requestId };
             }
             failures.push({ provider: 'Gemini', reason: geminiResult.error });
             console.log(`[AI Fallback] Gemini failed (${geminiResult.error}); falling back to Groq...`);
@@ -717,13 +872,15 @@ async function sendTextWithFallback(text, options = {}) {
     }
 
     // 2. Groq second (if configured)
+    if (isStale()) return { success: false, stale: true, error: 'Session changed' };
     if (hasGroqKey()) {
-        const groqResult = await sendToGroq(trimmed, { history: historySnapshot, saveTurn: false });
+        const groqResult = await sendToGroq(trimmed, providerOptions);
+        if (isStale() || groqResult.stale) return { success: false, stale: true, error: 'Session changed' };
         if (groqResult.success) {
             appendFallbackHistory(trimmed, groqResult.text);
             saveConversationTurn(trimmed, groqResult.text);
             sendToRenderer('update-status', 'Listening...');
-            return groqResult;
+            return { ...groqResult, requestId };
         }
         failures.push({ provider: 'Groq', reason: groqResult.error });
         console.log(`[AI Fallback] Groq failed (${groqResult.error}); falling back to OpenAI...`);
@@ -734,13 +891,15 @@ async function sendTextWithFallback(text, options = {}) {
     }
 
     // 3. OpenAI third (if configured)
+    if (isStale()) return { success: false, stale: true, error: 'Session changed' };
     if (hasOpenaiKey()) {
-        const openaiResult = await sendToOpenai(trimmed, historySnapshot);
+        const openaiResult = await sendToOpenai(trimmed, historySnapshot, providerOptions);
+        if (isStale() || openaiResult.stale) return { success: false, stale: true, error: 'Session changed' };
         if (openaiResult.success) {
             appendFallbackHistory(trimmed, openaiResult.text);
             saveConversationTurn(trimmed, openaiResult.text);
             sendToRenderer('update-status', 'Listening...');
-            return openaiResult;
+            return { ...openaiResult, requestId };
         }
         failures.push({ provider: 'OpenAI', reason: openaiResult.error });
         console.log(`[AI Fallback] OpenAI failed (${openaiResult.error}).`);
@@ -749,14 +908,23 @@ async function sendTextWithFallback(text, options = {}) {
         console.log('[AI Fallback] OpenAI not configured; skipping.');
     }
 
+    if (isStale()) return { success: false, stale: true, error: 'Session changed' };
     const errorMessage = summarizeProviderFailures(failures);
     console.error('[AI Fallback]', errorMessage);
-    sendToRenderer('new-response', errorMessage);
+    emitResponseError(errorMessage, requestId, emittedRef);
     sendToRenderer('update-status', 'All AI providers failed');
-    return { success: false, error: errorMessage, failures };
+    return { success: false, error: errorMessage, failures, requestId };
 }
 
 async function sendImageToGroq(base64Data, prompt, options = {}) {
+    const isStale = typeof options.isStale === 'function' ? options.isStale : () => false;
+    const requestId = options.requestId || null;
+    const emittedRef = options.emittedRef || null;
+
+    if (isStale()) {
+        return { success: false, stale: true, provider: 'groq', error: 'Session changed' };
+    }
+
     const groqApiKey = getGroqApiKey();
     if (!groqApiKey || groqApiKey.trim() === '') {
         return { success: false, skipped: true, provider: 'groq', error: 'Groq API key not configured' };
@@ -803,8 +971,15 @@ async function sendImageToGroq(base64Data, prompt, options = {}) {
             }),
         });
 
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'groq', model, error: 'Session changed' };
+        }
+
         if (!response.ok) {
             const errorText = await response.text().catch(() => '');
+            if (isStale()) {
+                return { success: false, stale: true, provider: 'groq', model, error: 'Session changed' };
+            }
             const errorMessage = extractHttpErrorMessage('Groq', response.status, errorText);
             console.error(`[AI Fallback] Groq image error (${model}):`, errorMessage);
             logTransportEvent('groq.image.http_error', {
@@ -827,6 +1002,12 @@ async function sendImageToGroq(base64Data, prompt, options = {}) {
 
         while (true) {
             const { done, value } = await reader.read();
+            if (isStale()) {
+                try {
+                    reader.cancel();
+                } catch {}
+                return { success: false, stale: true, provider: 'groq', model, error: 'Session changed' };
+            }
             if (done) break;
 
             const chunk = decoder.decode(value, { stream: true });
@@ -852,7 +1033,7 @@ async function sendImageToGroq(base64Data, prompt, options = {}) {
                     fullText += token;
                     const displayText = stripThinkingTags(fullText);
                     if (displayText) {
-                        sendToRenderer(isFirst ? 'new-response' : 'update-response', displayText);
+                        emitResponseChunk(displayText, isFirst, requestId, emittedRef);
                         isFirst = false;
                     }
                 } catch (parseError) {
@@ -862,6 +1043,10 @@ async function sendImageToGroq(base64Data, prompt, options = {}) {
                     });
                 }
             }
+        }
+
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'groq', model, error: 'Session changed' };
         }
 
         const cleanedResponse = stripThinkingTags(fullText);
@@ -884,6 +1069,9 @@ async function sendImageToGroq(base64Data, prompt, options = {}) {
         console.log(`[AI Fallback] Image response answered by Groq (${model})`);
         return { success: true, provider: 'groq', text: cleanedResponse, model };
     } catch (error) {
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'groq', model, error: 'Session changed' };
+        }
         const reason = formatProviderError(error);
         console.error(`[AI Fallback] Error calling Groq image API (${model}):`, reason);
         logTransportEvent('groq.image.error', {
@@ -893,7 +1081,15 @@ async function sendImageToGroq(base64Data, prompt, options = {}) {
     }
 }
 
-async function sendImageToOpenai(base64Data, prompt) {
+async function sendImageToOpenai(base64Data, prompt, options = {}) {
+    const isStale = typeof options.isStale === 'function' ? options.isStale : () => false;
+    const requestId = options.requestId || null;
+    const emittedRef = options.emittedRef || null;
+
+    if (isStale()) {
+        return { success: false, stale: true, provider: 'openai', error: 'Session changed' };
+    }
+
     const openaiApiKey = getOpenaiApiKey();
     const config = getConfig();
     const model = config.openaiModel || DEFAULT_OPENAI_MODEL;
@@ -918,9 +1114,14 @@ async function sendImageToOpenai(base64Data, prompt) {
         imageMimeType: 'image/jpeg',
         stream: true,
         onChunk: (fullText, isFirst) => {
-            sendToRenderer(isFirst ? 'new-response' : 'update-response', fullText);
+            if (isStale()) return;
+            emitResponseChunk(fullText, isFirst, requestId, emittedRef);
         },
     });
+
+    if (isStale()) {
+        return { success: false, stale: true, provider: 'openai', model, error: 'Session changed' };
+    }
 
     if (result.success) {
         logTransportEvent('openai.image.completed', {
@@ -941,18 +1142,25 @@ async function sendImageToOpenai(base64Data, prompt) {
     return { ...result, error: reason };
 }
 
-async function sendImageWithFallback(base64Data, prompt) {
+async function sendImageWithFallback(base64Data, prompt, options = {}) {
     const effectivePrompt = prompt || 'Help me with this screenshot.';
+    const requestGeneration = options.sessionGeneration ?? sessionGeneration;
+    const isStale = () => !isSessionGenerationActive(requestGeneration);
+    const requestId = options.requestId || createRequestId('image');
+    const emittedRef = { started: false };
     const failures = [];
+    const providerOptions = { saveAnalysis: false, requestId, emittedRef, isStale };
 
     // 1. Gemini first (if configured)
+    if (isStale()) return { success: false, stale: true, error: 'Session changed' };
     if (hasGeminiKey()) {
         sendToRenderer('update-status', 'Analyzing image with Gemini...');
-        const geminiResult = await sendImageToGeminiHttp(base64Data, effectivePrompt, { saveAnalysis: false });
+        const geminiResult = await sendImageToGeminiHttp(base64Data, effectivePrompt, providerOptions);
+        if (isStale() || geminiResult.stale) return { success: false, stale: true, error: 'Session changed' };
         if (geminiResult.success) {
             saveScreenAnalysis(effectivePrompt, geminiResult.text, geminiResult.model);
             sendToRenderer('update-status', 'Listening...');
-            return geminiResult;
+            return { ...geminiResult, requestId };
         }
         failures.push({ provider: 'Gemini', reason: geminiResult.error });
         console.log(`[AI Fallback] Gemini image failed (${geminiResult.error}); falling back to Groq...`);
@@ -963,12 +1171,14 @@ async function sendImageWithFallback(base64Data, prompt) {
     }
 
     // 2. Groq second (if configured)
+    if (isStale()) return { success: false, stale: true, error: 'Session changed' };
     if (hasGroqKey()) {
-        const groqResult = await sendImageToGroq(base64Data, effectivePrompt, { saveAnalysis: false });
+        const groqResult = await sendImageToGroq(base64Data, effectivePrompt, providerOptions);
+        if (isStale() || groqResult.stale) return { success: false, stale: true, error: 'Session changed' };
         if (groqResult.success) {
             saveScreenAnalysis(effectivePrompt, groqResult.text, groqResult.model);
             sendToRenderer('update-status', 'Listening...');
-            return groqResult;
+            return { ...groqResult, requestId };
         }
         failures.push({ provider: 'Groq', reason: groqResult.error });
         console.log(`[AI Fallback] Groq image failed (${groqResult.error}); falling back to OpenAI...`);
@@ -979,12 +1189,14 @@ async function sendImageWithFallback(base64Data, prompt) {
     }
 
     // 3. OpenAI third (if configured)
+    if (isStale()) return { success: false, stale: true, error: 'Session changed' };
     if (hasOpenaiKey()) {
-        const openaiResult = await sendImageToOpenai(base64Data, effectivePrompt);
+        const openaiResult = await sendImageToOpenai(base64Data, effectivePrompt, providerOptions);
+        if (isStale() || openaiResult.stale) return { success: false, stale: true, error: 'Session changed' };
         if (openaiResult.success) {
             saveScreenAnalysis(effectivePrompt, openaiResult.text, openaiResult.model);
             sendToRenderer('update-status', 'Listening...');
-            return openaiResult;
+            return { ...openaiResult, requestId };
         }
         failures.push({ provider: 'OpenAI', reason: openaiResult.error });
         console.log(`[AI Fallback] OpenAI image failed (${openaiResult.error}).`);
@@ -993,10 +1205,15 @@ async function sendImageWithFallback(base64Data, prompt) {
         console.log('[AI Fallback] OpenAI not configured for image; skipping.');
     }
 
+    if (isStale()) return { success: false, stale: true, error: 'Session changed' };
     const errorMessage = summarizeProviderFailures(failures);
     console.error('[AI Fallback]', errorMessage);
+    const errorAlreadyDisplayed = emittedRef.started;
+    if (errorAlreadyDisplayed) {
+        emitResponseError(errorMessage, requestId, emittedRef);
+    }
     sendToRenderer('update-status', 'All AI providers failed');
-    return { success: false, error: errorMessage, failures };
+    return { success: false, error: errorMessage, failures, requestId, errorAlreadyDisplayed };
 }
 
 async function sendToGemma(transcription) {
@@ -1115,36 +1332,49 @@ async function initializeGeminiSession(apiKey, customPrompt = '', profile = 'int
         initializeNewSession(profile, customPrompt);
     }
 
+    const liveState = {
+        sessionGeneration,
+        pendingTranscription: '',
+        answered: false,
+        fallbackTriggered: false,
+        isUserClosing: false,
+    };
+    currentLiveSessionState = liveState;
+
     try {
         const session = await client.live.connect({
             model: getConfig().geminiLiveModel,
             callbacks: {
                 onopen: function () {
+                    if (!isSessionGenerationActive(liveState.sessionGeneration)) return;
                     logTransportEvent('gemini.live.opened', {});
                     sendToRenderer('update-status', 'Live session connected');
                 },
                 onmessage: function (message) {
+                    if (!isSessionGenerationActive(liveState.sessionGeneration)) return;
                     console.log('----------------', message);
                     logTransportEvent('gemini.live.message', message);
 
                     // Handle input transcription (what was spoken)
                     if (message.serverContent?.inputTranscription?.results) {
                         currentTranscription += formatSpeakerResults(message.serverContent.inputTranscription.results);
+                        liveState.pendingTranscription = currentTranscription.trim();
                     } else if (message.serverContent?.inputTranscription?.text) {
                         const text = message.serverContent.inputTranscription.text;
                         if (text.trim() !== '') {
                             currentTranscription += text;
+                            liveState.pendingTranscription = currentTranscription.trim();
                         }
                     }
 
                     if (message.serverContent?.inputTranscription) {
-                        sendFinalTranscriptionToGroq();
+                        sendFinalTranscriptionToGroq(liveState);
                     }
 
                     if (!hasGroqKey() && message.serverContent?.outputTranscription?.text) {
                         const isFirstChunk = messageBuffer === '';
                         messageBuffer += message.serverContent.outputTranscription.text;
-                        geminiTurnAnswered = true;
+                        liveState.answered = true;
                         sendToRenderer(isFirstChunk ? 'new-response' : 'update-response', messageBuffer);
                     }
 
@@ -1152,8 +1382,12 @@ async function initializeGeminiSession(apiKey, customPrompt = '', profile = 'int
                         if (currentTranscription.trim() !== '') {
                             if (!hasGroqKey() && messageBuffer.trim() !== '') {
                                 saveConversationTurn(currentTranscription, messageBuffer);
+                                liveState.answered = true;
                             }
                             currentTranscription = '';
+                            if (liveState.answered) {
+                                liveState.pendingTranscription = '';
+                            }
                         }
                         messageBuffer = '';
                     }
@@ -1162,14 +1396,16 @@ async function initializeGeminiSession(apiKey, customPrompt = '', profile = 'int
                         currentTranscription = '';
                         messageBuffer = '';
                         groqRequestStartedForTurn = false;
-                        geminiTurnAnswered = false;
-                        fallbackTriggeredForTurn = false;
+                        liveState.pendingTranscription = '';
+                        liveState.answered = false;
+                        liveState.fallbackTriggered = false;
                         sendToRenderer('update-status', 'Listening...');
                     }
                 },
                 onerror: function (e) {
                     const errorMessage = sanitizeErrorMessage(e?.message || 'Gemini session error');
                     console.log('Session error:', errorMessage);
+                    if (!isSessionGenerationActive(liveState.sessionGeneration)) return;
                     logTransportEvent('gemini.live.error', {
                         error: errorMessage,
                     });
@@ -1182,36 +1418,51 @@ async function initializeGeminiSession(apiKey, customPrompt = '', profile = 'int
                 onclose: function (e) {
                     const reason = sanitizeErrorMessage(e?.reason || '');
                     console.log('Session closed:', reason);
+
+                    // Don't reconnect or trigger fallback if user intentionally closed this Live session
+                    if (liveState.isUserClosing) {
+                        if (currentLiveSessionState === liveState) {
+                            currentLiveSessionState = null;
+                        }
+                        if (isSessionGenerationActive(liveState.sessionGeneration)) {
+                            closeTransportLog();
+                            sendToRenderer('update-status', 'Session closed');
+                        }
+                        return;
+                    }
+
+                    // Ignore stale close events from a superseded session
+                    if (!isSessionGenerationActive(liveState.sessionGeneration)) {
+                        return;
+                    }
+
                     logTransportEvent('gemini.live.closed', {
                         reason,
                     });
-
-                    // Don't reconnect if user intentionally closed
-                    if (isUserClosing) {
-                        isUserClosing = false;
-                        closeTransportLog();
-                        sendToRenderer('update-status', 'Session closed');
-                        return;
-                    }
 
                     // On quota/auth/provider error close, trigger fallback instead of looping reconnects
                     if (isQuotaOrErrorReason(reason)) {
                         geminiLiveUnavailable = true;
                         geminiLastError = reason;
+                        if (currentLiveSessionState === liveState) {
+                            currentLiveSessionState = null;
+                        }
                         console.warn(`[AI Fallback] Gemini Live closed with provider/quota error: ${reason}`);
 
-                        const pendingText = currentTranscription.trim() || lastPromptText.trim();
-                        if (pendingText && !geminiTurnAnswered && !fallbackTriggeredForTurn) {
-                            fallbackTriggeredForTurn = true;
+                        const pendingText = liveState.pendingTranscription.trim();
+                        if (pendingText && !liveState.answered && !liveState.fallbackTriggered && !groqRequestStartedForTurn) {
+                            liveState.fallbackTriggered = true;
+                            liveState.pendingTranscription = '';
                             sendTextWithFallback(pendingText, {
                                 skipGemini: true,
+                                sessionGeneration: liveState.sessionGeneration,
                                 initialFailures: [{ provider: 'Gemini', reason }],
                             });
                         }
 
                         if (hasGroqKey() || hasOpenaiKey()) {
                             closeTransportLog();
-                            sendToRenderer('update-status', `Gemini unavailable (${reason}) — fallback active`);
+                            sendToRenderer('update-status', `Gemini unavailable (${reason}) — fallback active (text/screenshot only)`);
                             return;
                         }
 
@@ -1230,6 +1481,9 @@ async function initializeGeminiSession(apiKey, customPrompt = '', profile = 'int
                     if (sessionParams && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
                         attemptReconnect();
                     } else {
+                        if (currentLiveSessionState === liveState) {
+                            currentLiveSessionState = null;
+                        }
                         closeTransportLog();
                         sendToRenderer('update-status', 'Session closed');
                     }
@@ -1493,6 +1747,14 @@ async function sendAudioToGemini(base64Data, geminiSessionRef) {
 }
 
 async function sendImageToGeminiHttp(base64Data, prompt, options = {}) {
+    const isStale = typeof options.isStale === 'function' ? options.isStale : () => false;
+    const requestId = options.requestId || null;
+    const emittedRef = options.emittedRef || null;
+
+    if (isStale()) {
+        return { success: false, stale: true, provider: 'gemini', error: 'Session changed' };
+    }
+
     // Get available model based on rate limits
     const model = getAvailableModel();
 
@@ -1521,17 +1783,27 @@ async function sendImageToGeminiHttp(base64Data, prompt, options = {}) {
             config: currentSystemPrompt ? { systemInstruction: currentSystemPrompt } : undefined,
         });
 
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'gemini', model, error: 'Session changed' };
+        }
+
         // Stream the response
         let fullText = '';
         let isFirst = true;
         for await (const chunk of response) {
+            if (isStale()) {
+                return { success: false, stale: true, provider: 'gemini', model, error: 'Session changed' };
+            }
             const chunkText = chunk.text;
             if (chunkText) {
                 fullText += chunkText;
-                // Send to renderer - new response for first chunk, update for subsequent
-                sendToRenderer(isFirst ? 'new-response' : 'update-response', fullText);
+                emitResponseChunk(fullText, isFirst, requestId, emittedRef);
                 isFirst = false;
             }
+        }
+
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'gemini', model, error: 'Session changed' };
         }
 
         const cleanedText = fullText.trim();
@@ -1551,6 +1823,9 @@ async function sendImageToGeminiHttp(base64Data, prompt, options = {}) {
 
         return { success: true, provider: 'gemini', text: cleanedText, model: model };
     } catch (error) {
+        if (isStale()) {
+            return { success: false, stale: true, provider: 'gemini', model, error: 'Session changed' };
+        }
         const reason = formatProviderError(error);
         console.error(`[AI Fallback] Error sending image to Gemini HTTP (${model}):`, reason);
         return { success: false, provider: 'gemini', model, error: reason };
@@ -1593,11 +1868,11 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
             if (hasGroqKey() || hasOpenaiKey()) {
                 geminiLiveUnavailable = true;
                 geminiLastError = 'Gemini API key not configured';
-                console.log('[AI Fallback] Gemini key not configured; starting BYOK session in Groq/OpenAI fallback mode');
-                sendToRenderer('update-status', 'Fallback mode active (Groq/OpenAI)');
-                return true;
+                console.log('[AI Fallback] Gemini key not configured; starting BYOK session in text/screenshot-only Groq/OpenAI fallback mode');
+                sendToRenderer('update-status', 'Fallback active — text/screenshot only (no live audio)');
+                return { success: true, mode: 'fallback', audioAvailable: false, reason: geminiLastError };
             }
-            return false;
+            return { success: false, mode: 'none', audioAvailable: false, error: 'No AI provider API key configured' };
         }
 
         const session = await initializeGeminiSession(apiKey || getApiKey(), customPrompt, profile, language);
@@ -1605,17 +1880,17 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
             geminiSessionRef.current = session;
             geminiLiveUnavailable = false;
             geminiLastError = null;
-            return true;
+            return { success: true, mode: 'live', audioAvailable: true };
         }
 
         geminiLiveUnavailable = true;
         geminiLastError = 'Failed to initialize Gemini Live session';
         if (hasGroqKey() || hasOpenaiKey()) {
-            console.warn('[AI Fallback] Gemini Live failed to initialize; keeping session open with Groq/OpenAI fallback');
-            sendToRenderer('update-status', 'Gemini unavailable — Groq/OpenAI fallback active');
-            return true;
+            console.warn('[AI Fallback] Gemini Live failed to initialize; keeping session open in text/screenshot-only Groq/OpenAI fallback mode');
+            sendToRenderer('update-status', 'Gemini unavailable — text/screenshot only (Groq/OpenAI fallback)');
+            return { success: true, mode: 'fallback', audioAvailable: false, reason: geminiLastError };
         }
-        return false;
+        return { success: false, mode: 'none', audioAvailable: false, error: geminiLastError };
     });
 
     ipcMain.handle('initialize-local', async (event, localLlmModel, whisperModel, profile, customPrompt) => {
@@ -1773,9 +2048,6 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
 
         try {
             const trimmed = text.trim();
-            lastPromptText = trimmed;
-            geminiTurnAnswered = false;
-            fallbackTriggeredForTurn = false;
             console.log('[AI Fallback] Routing text message through Gemini -> Groq -> OpenAI fallback chain');
             return await sendTextWithFallback(trimmed);
         } catch (error) {
@@ -1830,20 +2102,25 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
                 return { success: true };
             }
 
-            // Set flag to prevent reconnection attempts
-            isUserClosing = true;
+            // Invalidate in-flight requests from this session
+            sessionGeneration++;
             sessionParams = null;
             geminiLiveUnavailable = false;
             geminiLastError = null;
-            lastPromptText = '';
-            geminiTurnAnswered = false;
-            fallbackTriggeredForTurn = false;
 
-            // Cleanup session
+            // Cleanup active Live session (scoping close flag strictly to this Live session)
             if (geminiSessionRef.current) {
+                const activeLiveState = currentLiveSessionState;
+                if (activeLiveState) {
+                    activeLiveState.isUserClosing = true;
+                }
+                currentLiveSessionState = null;
                 await geminiSessionRef.current.close();
                 geminiSessionRef.current = null;
+                closeTransportLog();
+                sendToRenderer('update-status', 'Session closed');
             } else {
+                currentLiveSessionState = null;
                 closeTransportLog();
             }
 
