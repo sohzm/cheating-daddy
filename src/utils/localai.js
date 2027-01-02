@@ -26,11 +26,13 @@ let llamaCacheSnapshot = new Set();
 let sessionGeneration = 0;
 let replyQueue = Promise.resolve();
 
+const TURN_CANCELLED = Symbol('turn-cancelled');
+
 function enqueueTurn(task) {
     const expectedGeneration = sessionGeneration;
     const run = replyQueue.then(() => {
         if (!isLocalActive || expectedGeneration !== sessionGeneration) {
-            return undefined;
+            return TURN_CANCELLED;
         }
         return task();
     });
@@ -559,7 +561,10 @@ async function sendLocalText(text) {
     }
 
     try {
-        await enqueueTurn(() => sendToLlama(text));
+        const outcome = await enqueueTurn(() => sendToLlama(text));
+        if (outcome === TURN_CANCELLED) {
+            return { success: false, error: 'Local session closed before message was sent' };
+        }
         return { success: true };
     } catch (error) {
         return { success: false, error: error.message };
